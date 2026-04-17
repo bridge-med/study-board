@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>StudyBoard - 学習進捗ダッシュボード</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #f8fafc;
+  --card: #ffffff;
+  --border: #e2e8f0;
+  --text: #1e293b;
+  --dim: #64748b;
+  --blue: #2563eb;
+  --purple: #7c3aed;
+  --green: #16a34a;
+  --amber: #f59e0b;
+  --sidebar-w: 220px;
+  --danger: #ef4444;
+}
+
+html { font-size: 15px; }
+body {
+  font-family: system-ui, 'Noto Sans JP', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
+  min-height: 100dvh;
+}
+
+/* ── Sidebar ── */
+.sidebar {
+  position: fixed; top: 0; left: 0;
+  width: var(--sidebar-w); height: 100dvh;
+  background: #1e293b; color: #f1f5f9;
+  display: flex; flex-direction: column;
+  z-index: 100;
+  transition: transform .25s ease;
+}
+.sidebar-logo {
+  padding: 20px 18px 12px;
+  font-size: 1.25rem; font-weight: 700;
+  letter-spacing: -.02em;
+  display: flex; align-items: center; gap: 8px;
+  border-bottom: 1px solid #334155;
+}
+.sidebar-logo svg { width: 26px; height: 26px; flex-shrink: 0; }
+.sidebar-nav { flex: 1; padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; }
+.sidebar-nav button {
+  background: none; border: none; color: #94a3b8;
+  font-size: .9rem; padding: 10px 14px; border-radius: 8px;
+  text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: 10px;
+  transition: background .15s, color .15s;
+  font-family: inherit;
+}
+.sidebar-nav button:hover { background: #334155; color: #e2e8f0; }
+.sidebar-nav button.active { background: #3b82f6; color: #fff; }
+.sidebar-nav button svg { width: 18px; height: 18px; flex-shrink: 0; }
+.sidebar-user {
+  padding: 14px 18px; border-top: 1px solid #334155;
+  font-size: .78rem; color: #64748b;
+}
+
+/* ── Main ── */
+.main { margin-left: var(--sidebar-w); padding: 24px 28px 40px; max-width: 960px; }
+
+/* ── Hamburger (mobile) ── */
+.hamburger {
+  display: none; position: fixed; top: 12px; left: 12px; z-index: 200;
+  background: #1e293b; color: #fff; border: none; border-radius: 8px;
+  width: 40px; height: 40px; font-size: 1.3rem; cursor: pointer;
+  align-items: center; justify-content: center;
+}
+.overlay {
+  display: none; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 99;
+}
+
+/* ── Responsive ── */
+@media (max-width: 768px) {
+  .sidebar { transform: translateX(-100%); }
+  .sidebar.open { transform: translateX(0); }
+  .overlay.open { display: block; }
+  .hamburger { display: flex; }
+  .main { margin-left: 0; padding: 60px 14px 32px; }
+  :root { --sidebar-w: 260px; }
+}
+
+/* ── Screen pages ── */
+.screen { display: none; }
+.screen.active { display: block; }
+
+/* ── Typography ── */
+h1 { font-size: 1.5rem; font-weight: 700; margin-bottom: 20px; }
+h2 { font-size: 1.15rem; font-weight: 700; margin: 24px 0 12px; }
+h3 { font-size: 1rem; font-weight: 600; margin-bottom: 8px; }
+
+/* ── Cards / Panels ── */
+.card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 18px; margin-bottom: 14px;
+}
+.stat-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px; margin-bottom: 20px;
+}
+.stat-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px; text-align: center;
+}
+.stat-card .label { font-size: .78rem; color: var(--dim); margin-bottom: 4px; }
+.stat-card .value { font-size: 1.7rem; font-weight: 700; }
+.stat-card .value.streak { color: #f59e0b; }
+.stat-card .sub { font-size: .72rem; color: var(--dim); margin-top: 2px; }
+
+/* ── Subject Cards ── */
+.subject-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px; margin-bottom: 20px;
+}
+.subject-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px; cursor: pointer;
+  transition: box-shadow .15s;
+}
+.subject-card:hover { box-shadow: 0 2px 12px rgba(0,0,0,.06); }
+.subject-header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.subject-badge {
+  width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
+}
+.subject-header .name { font-weight: 600; font-size: .95rem; }
+.subject-meta { font-size: .8rem; color: var(--dim); margin-bottom: 8px; }
+.subject-meta span { margin-right: 14px; }
+.mini-bar-chart {
+  display: flex; align-items: flex-end; gap: 3px; height: 40px; margin: 8px 0;
+}
+.mini-bar-chart .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.mini-bar-chart .bar {
+  width: 100%; border-radius: 3px 3px 0 0; min-height: 2px;
+  transition: height .3s;
+}
+.mini-bar-chart .bar-label { font-size: .6rem; color: var(--dim); }
+.goal-line {
+  font-size: .78rem; margin-top: 6px; padding: 4px 8px;
+  border-radius: 6px; background: #f1f5f9;
+}
+.goal-line .actual { font-weight: 600; }
+
+/* ── Donut chart (CSS) ── */
+.donut-wrap { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+.donut {
+  width: 150px; height: 150px; border-radius: 50%;
+  position: relative; flex-shrink: 0;
+}
+.donut-hole {
+  position: absolute; top: 25%; left: 25%; width: 50%; height: 50%;
+  background: var(--card); border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: .7rem; color: var(--dim); text-align: center;
+}
+.donut-legend { font-size: .85rem; }
+.donut-legend div { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.donut-legend .swatch { width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; }
+
+/* ── Heatmap ── */
+.heatmap-grid {
+  display: grid; grid-template-columns: auto repeat(7,1fr);
+  gap: 3px; font-size: .7rem; max-width: 400px;
+}
+.heatmap-grid .hdr { text-align: center; color: var(--dim); font-weight: 600; }
+.heatmap-grid .week-label { color: var(--dim); display: flex; align-items: center; padding-right: 6px; }
+.heatmap-cell {
+  aspect-ratio: 1; border-radius: 3px; background: #e2e8f0;
+  position: relative; cursor: default;
+}
+.heatmap-cell[data-mins="0"] { background: #f1f5f9; }
+.heatmap-cell.l1 { background: #bfdbfe; }
+.heatmap-cell.l2 { background: #60a5fa; }
+.heatmap-cell.l3 { background: #2563eb; }
+.heatmap-cell.l4 { background: #1d4ed8; }
+.heatmap-cell .tip {
+  display: none; position: absolute; bottom: 110%; left: 50%;
+  transform: translateX(-50%); background: #1e293b; color: #fff;
+  padding: 3px 8px; border-radius: 5px; font-size: .68rem;
+  white-space: nowrap; z-index: 10;
+}
+.heatmap-cell:hover .tip { display: block; }
+
+/* ── Warning badge ── */
+.balance-warn {
+  display: inline-block; background: #fef3c7; color: #92400e;
+  padding: 6px 12px; border-radius: 8px; font-size: .82rem;
+  margin-top: 10px;
+}
+
+/* ── Log entry form ── */
+.log-subject-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.log-subject-btns button {
+  padding: 10px 18px; border-radius: 10px; border: 2px solid var(--border);
+  font-size: .9rem; font-weight: 600; cursor: pointer;
+  background: var(--card); font-family: inherit;
+  transition: border-color .15s, background .15s;
+}
+.log-subject-btns button.selected { color: #fff; }
+.dur-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.dur-btns button {
+  padding: 10px 16px; border-radius: 10px; border: 2px solid var(--border);
+  background: var(--card); font-size: .88rem; cursor: pointer;
+  font-family: inherit; transition: background .15s, border-color .15s;
+}
+.dur-btns button.selected { background: #2563eb; color: #fff; border-color: #2563eb; }
+.custom-dur {
+  display: flex; align-items: center; gap: 6px; margin: 8px 0;
+}
+.custom-dur input {
+  width: 70px; padding: 8px; border: 1px solid var(--border);
+  border-radius: 8px; font-size: .9rem; font-family: inherit;
+}
+textarea, input[type="text"], input[type="date"], input[type="number"], select {
+  font-family: inherit; font-size: .9rem; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 8px;
+  width: 100%; background: var(--card);
+}
+textarea { resize: vertical; min-height: 60px; }
+.save-btn {
+  width: 100%; padding: 14px; border: none; border-radius: 12px;
+  background: #2563eb; color: #fff; font-size: 1rem; font-weight: 700;
+  cursor: pointer; margin-top: 12px; font-family: inherit;
+  transition: background .15s;
+}
+.save-btn:hover { background: #1d4ed8; }
+.save-btn:active { background: #1e40af; }
+
+/* ── Log list ── */
+.log-list { margin-top: 16px; }
+.log-item {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 10px 0; border-bottom: 1px solid var(--border);
+  font-size: .85rem;
+}
+.log-item .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex-shrink: 0; }
+.log-item .info { flex: 1; }
+.log-item .info .top { font-weight: 600; }
+.log-item .info .memo { color: var(--dim); font-size: .8rem; }
+.log-item .actions button {
+  background: none; border: none; color: var(--dim); cursor: pointer;
+  font-size: .8rem; padding: 2px 6px; font-family: inherit;
+}
+.log-item .actions button:hover { color: var(--danger); }
+
+/* ── Subject detail ── */
+.detail-selector { margin-bottom: 16px; }
+.detail-selector select { max-width: 300px; }
+.trend-chart {
+  display: flex; align-items: flex-end; gap: 6px; height: 120px;
+  padding: 0 4px; margin: 12px 0 4px;
+}
+.trend-bar-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; }
+.trend-bar {
+  width: 100%; border-radius: 4px 4px 0 0; min-height: 2px;
+  transition: height .3s;
+}
+.trend-label { font-size: .65rem; color: var(--dim); margin-top: 4px; text-align: center; }
+.detail-stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr));
+  gap: 10px; margin: 14px 0;
+}
+.detail-stat { text-align: center; }
+.detail-stat .val { font-size: 1.3rem; font-weight: 700; }
+.detail-stat .lbl { font-size: .75rem; color: var(--dim); }
+
+/* ── Goals ── */
+.goal-subject {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px; margin-bottom: 14px;
+}
+.goal-subject .gh { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.goal-input-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.goal-input-row label { font-size: .82rem; color: var(--dim); min-width: 100px; }
+.goal-input-row input { max-width: 120px; }
+.milestone-list { margin-top: 8px; }
+.milestone-item {
+  display: flex; align-items: center; gap: 8px; padding: 4px 0;
+  font-size: .85rem;
+}
+.milestone-item input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--blue); }
+.milestone-item .mtext { flex: 1; }
+.milestone-item .mtext.done { text-decoration: line-through; color: var(--dim); }
+.milestone-item button {
+  background: none; border: none; color: var(--dim); cursor: pointer;
+  font-size: .8rem; font-family: inherit;
+}
+.add-milestone {
+  display: flex; gap: 6px; margin-top: 8px;
+}
+.add-milestone input { flex: 1; }
+.add-milestone button {
+  padding: 8px 14px; border: none; border-radius: 8px;
+  background: var(--blue); color: #fff; cursor: pointer;
+  font-family: inherit; font-size: .85rem;
+}
+.overall-goals { margin-top: 20px; }
+
+/* ── Settings ── */
+.setting-section { margin-bottom: 24px; }
+.setting-section h3 { margin-bottom: 12px; }
+.subject-mgmt-item {
+  display: flex; align-items: center; gap: 10px; padding: 8px 0;
+  border-bottom: 1px solid var(--border); flex-wrap: wrap;
+}
+.subject-mgmt-item input[type="text"] { max-width: 180px; }
+.subject-mgmt-item input[type="color"] { width: 36px; height: 36px; border: none; padding: 0; cursor: pointer; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.btn { padding: 10px 18px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); cursor: pointer; font-family: inherit; font-size: .88rem; }
+.btn:hover { background: #f1f5f9; }
+.btn-primary { background: var(--blue); color: #fff; border-color: var(--blue); }
+.btn-primary:hover { background: #1d4ed8; }
+.btn-danger { background: #fee2e2; color: #dc2626; border-color: #fecaca; }
+.btn-danger:hover { background: #fecaca; }
+
+/* ── Modal ── */
+.modal-bg {
+  display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45);
+  z-index: 300; align-items: center; justify-content: center;
+}
+.modal-bg.open { display: flex; }
+.modal {
+  background: var(--card); border-radius: 14px; padding: 24px;
+  max-width: 400px; width: 90%; max-height: 80vh; overflow-y: auto;
+}
+.modal h3 { margin-bottom: 14px; }
+.modal .btn-row { justify-content: flex-end; margin-top: 16px; }
+
+/* ── Toast ── */
+.toast {
+  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+  background: #1e293b; color: #fff; padding: 10px 22px; border-radius: 10px;
+  font-size: .88rem; z-index: 400; opacity: 0;
+  transition: opacity .3s;
+  pointer-events: none;
+}
+.toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<!-- Hamburger -->
+<button class="hamburger" onclick="toggleSidebar()" aria-label="メニュー">&#9776;</button>
+<div class="overlay" onclick="toggleSidebar()"></div>
+
+<!-- Sidebar -->
+<aside class="sidebar">
+  <div class="sidebar-logo">
+    <svg viewBox="0 0 26 26" fill="none"><rect x="2" y="6" width="8" height="14" rx="2" fill="#3b82f6"/><rect x="12" y="2" width="8" height="18" rx="2" fill="#60a5fa"/><rect x="6" y="18" width="16" height="3" rx="1.5" fill="#93c5fd"/></svg>
+    StudyBoard
+  </div>
+  <nav class="sidebar-nav">
+    <button class="active" onclick="go('dashboard')" data-page="dashboard">
+      <svg viewBox="0 0 20 20" fill="currentColor"><path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7A1 1 0 003 11h1v6a1 1 0 001 1h4v-4h2v4h4a1 1 0 001-1v-6h1a1 1 0 00.707-1.707l-7-7z"/></svg>
+      ダッシュボード
+    </button>
+    <button onclick="go('log')" data-page="log">
+      <svg viewBox="0 0 20 20" fill="currentColor"><path d="M17.414 2.586a2 2 0 00-2.828 0L7 10.172V13h2.828l7.586-7.586a2 2 0 000-2.828z"/><path fill-rule="evenodd" d="M2 6a2 2 0 012-2h4a1 1 0 010 2H4v10h10v-4a1 1 0 112 0v4a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" clip-rule="evenodd"/></svg>
+      学習記録
+    </button>
+    <button onclick="go('detail')" data-page="detail">
+      <svg viewBox="0 0 20 20" fill="currentColor"><path d="M2 11a1 1 0 011-1h2a1 1 0 011 1v5a1 1 0 01-1 1H3a1 1 0 01-1-1v-5zm6-4a1 1 0 011-1h2a1 1 0 011 1v9a1 1 0 01-1 1H9a1 1 0 01-1-1V7zm6-3a1 1 0 011-1h2a1 1 0 011 1v12a1 1 0 01-1 1h-2a1 1 0 01-1-1V4z"/></svg>
+      科目別詳細
+    </button>
+    <button onclick="go('goals')" data-page="goals">
+      <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M6.267 3.455a3.066 3.066 0 001.745-.723 3.066 3.066 0 013.976 0 3.066 3.066 0 001.745.723 3.066 3.066 0 012.812 2.812c.051.643.304 1.254.723 1.745a3.066 3.066 0 010 3.976 3.066 3.066 0 00-.723 1.745 3.066 3.066 0 01-2.812 2.812 3.066 3.066 0 00-1.745.723 3.066 3.066 0 01-3.976 0 3.066 3.066 0 00-1.745-.723 3.066 3.066 0 01-2.812-2.812 3.066 3.066 0 00-.723-1.745 3.066 3.066 0 010-3.976 3.066 3.066 0 00.723-1.745 3.066 3.066 0 012.812-2.812zm7.44 5.252a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
+      目標設定
+    </button>
+    <button onclick="go('settings')" data-page="settings">
+      <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clip-rule="evenodd"/></svg>
+      設定
+    </button>
+  </nav>
+  <div class="sidebar-user">h.w19961013@gmail.com</div>
+</aside>
+
+<!-- Main Content -->
+<div class="main">
+
+<!-- ═══ Dashboard ═══ -->
+<div class="screen active" id="screen-dashboard">
+  <h1>ダッシュボード</h1>
+  <div class="stat-grid" id="dash-stats"></div>
+  <h2>科目別サマリー</h2>
+  <div class="subject-grid" id="dash-subjects"></div>
+  <h2>科目バランス（今月）</h2>
+  <div class="card">
+    <div class="donut-wrap">
+      <div class="donut" id="dash-donut"></div>
+      <div class="donut-legend" id="dash-donut-legend"></div>
+    </div>
+    <div id="dash-balance-warns"></div>
+  </div>
+  <h2>学習ヒートマップ（30日間）</h2>
+  <div class="card">
+    <div class="heatmap-grid" id="dash-heatmap"></div>
+  </div>
+</div>
+
+<!-- ═══ Log ═══ -->
+<div class="screen" id="screen-log">
+  <h1>学習記録</h1>
+  <div class="card">
+    <h3>クイック記録</h3>
+    <div style="margin-bottom:8px">
+      <label style="font-size:.82rem;color:var(--dim)">日付</label>
+      <input type="date" id="log-date" style="max-width:200px">
+    </div>
+    <label style="font-size:.82rem;color:var(--dim)">科目を選択</label>
+    <div class="log-subject-btns" id="log-subjects"></div>
+    <label style="font-size:.82rem;color:var(--dim)">学習時間</label>
+    <div class="dur-btns" id="log-durations"></div>
+    <div class="custom-dur">
+      <span style="font-size:.82rem;color:var(--dim)">カスタム:</span>
+      <input type="number" id="log-custom-min" placeholder="分" min="1" max="480">
+      <span style="font-size:.82rem;color:var(--dim)">分</span>
+    </div>
+    <label style="font-size:.82rem;color:var(--dim)">メモ</label>
+    <textarea id="log-memo" placeholder="例: ICD-10 コーディング問題20問"></textarea>
+    <button class="save-btn" onclick="saveLog()">記録する</button>
+  </div>
+  <h2>今日の記録</h2>
+  <div class="log-list" id="log-today"></div>
+  <h2>今週の記録</h2>
+  <div class="log-list" id="log-week"></div>
+</div>
+
+<!-- ═══ Detail ═══ -->
+<div class="screen" id="screen-detail">
+  <h1>科目別詳細</h1>
+  <div class="detail-selector">
+    <select id="detail-subject" onchange="renderDetail()"></select>
+  </div>
+  <div id="detail-content"></div>
+</div>
+
+<!-- ═══ Goals ═══ -->
+<div class="screen" id="screen-goals">
+  <h1>目標設定</h1>
+  <div id="goals-subjects"></div>
+  <div class="overall-goals card">
+    <h3>全体設定</h3>
+    <div id="goals-total-target" style="font-size:.9rem;margin-bottom:8px"></div>
+    <div class="goal-input-row">
+      <label>休みの曜日</label>
+      <select id="goals-rest-day" onchange="saveGoals()">
+        <option value="">なし</option>
+        <option value="0">日曜</option>
+        <option value="1">月曜</option>
+        <option value="6">土曜</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ Settings ═══ -->
+<div class="screen" id="screen-settings">
+  <h1>設定</h1>
+  <div class="setting-section">
+    <h3>科目管理</h3>
+    <div id="settings-subjects"></div>
+    <div class="btn-row" style="margin-top:14px">
+      <button class="btn" onclick="addSubject()">+ 科目を追加</button>
+    </div>
+  </div>
+  <div class="setting-section">
+    <h3>データ管理</h3>
+    <div class="btn-row">
+      <button class="btn btn-primary" onclick="exportData()">JSON エクスポート</button>
+      <label class="btn" style="cursor:pointer">JSON インポート<input type="file" accept=".json" onchange="importData(event)" hidden></label>
+      <button class="btn btn-danger" onclick="confirmReset()">全データリセット</button>
+    </div>
+  </div>
+</div>
+
+</div><!-- /main -->
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!-- Modal -->
+<div class="modal-bg" id="modal-bg">
+  <div class="modal" id="modal"></div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════
+// DATA LAYER
+// ══════════════════════════════════════════════
+const LS_KEY = 'studyboard_data';
+const TODAY_STR = '2026-04-15';
+
+function defaultSubjects() {
+  return [
+    { id: 's1', name: '診療情報管理士', color: '#2563eb', archived: false },
+    { id: 's2', name: '英語', color: '#7c3aed', archived: false },
+    { id: 's3', name: '金融・ファイナンス', color: '#16a34a', archived: false },
+    { id: 's4', name: '投資', color: '#f59e0b', archived: false },
+  ];
+}
+
+function defaultGoals() {
+  return {
+    weekly: { s1: 5, s2: 3, s3: 2, s4: 2 },
+    milestones: {
+      s1: [
+        { text: '4月: ICD第9-12章完了', done: false },
+        { text: '5月: 模擬試験80点以上', done: false },
+      ],
+      s2: [
+        { text: 'TOEIC 700点突破', done: false },
+        { text: 'ビジネスメール定型文暗記', done: true },
+      ],
+      s3: [
+        { text: 'FP3級テキスト通読完了', done: false },
+      ],
+      s4: [
+        { text: '証券口座開設', done: true },
+        { text: 'ポートフォリオ初期構築', done: false },
+      ],
+    },
+    restDay: '0',
+  };
+}
+
+function generateDummyLogs() {
+  const logs = [];
+  let id = 1;
+  const memos = {
+    s1: ['第8章 法令問題20問','ICD-10コーディング演習','模擬試験50問','第9章 医療統計の基礎','分類法の復習30問','第10章 DPC制度まとめ','ICD-10 第5章 精神疾患コーディング','過去問 第15回 午前','第11章 診療報酬制度','コーディング演習 腫瘍分類'],
+    s2: ['TOEIC Part5 文法30問','ビジネス英語メール練習','リスニング Part3-4','単語帳 金融英語50語','TOEIC Part7 長文読解','オンライン英会話25分','英語ニュース記事精読','Part6 穴埋め問題20問'],
+    s3: ['FP3級テキスト第4章','金融商品の種類整理','FP3級 リスク管理の章','金利と債券の基礎','FP3級テキスト第5章 不動産','為替レートの基本'],
+    s4: ['米国ETF比較調査','ポートフォリオ見直し','決算書の読み方','インデックス投資の基礎','S&P500 vs 全世界株式比較','配当利回り計算練習','NISA枠の使い方検討'],
+  };
+  // Generate 30 days: 2026-03-17 to 2026-04-15
+  const start = new Date(2026, 2, 17);
+  const end = new Date(2026, 3, 15);
+  const rand = (a,b) => Math.floor(Math.random()*((b-a+1)))+a;
+  // Use seeded pattern for reproducibility feel
+  const patterns = [
+    // date offset -> which subjects + approx minutes
+  ];
+  for (let d = new Date(start); d <= end; d.setDate(d.getDate()+1)) {
+    const ds = fmt(d);
+    const dow = d.getDay(); // 0=Sun
+    // Rest days: some Sundays, a few scattered
+    const dayIdx = Math.round((d - start) / 86400000);
+    // Sundays mostly rest
+    if (dow === 0 && dayIdx % 7 !== 21 && dayIdx !== 28) continue;
+    // ~2 random skip days
+    if (dayIdx === 5 || dayIdx === 12 || dayIdx === 19) continue;
+
+    // 診療情報管理士: weekday mornings, 40-80 min
+    if (dow >= 1 && dow <= 5 && (dayIdx % 3 !== 2 || dow <= 3)) {
+      logs.push({ id: id++, date: ds, subjectId: 's1', minutes: [30,45,45,60,60,75,90][dayIdx % 7], memo: memos.s1[dayIdx % memos.s1.length] });
+    }
+    // 英語: scattered, 20-45 min
+    if ((dayIdx + 1) % 3 === 0 || dow === 2 || dow === 4) {
+      logs.push({ id: id++, date: ds, subjectId: 's2', minutes: [15,20,25,30,30,40,45][dayIdx % 7], memo: memos.s2[dayIdx % memos.s2.length] });
+    }
+    // 金融: weekends + occasional weekday
+    if (dow === 6 || (dow === 3 && dayIdx % 5 === 0)) {
+      logs.push({ id: id++, date: ds, subjectId: 's3', minutes: [30,40,45,50,60][dayIdx % 5], memo: memos.s3[dayIdx % memos.s3.length] });
+    }
+    // 投資: evenings, ~2x/week
+    if (dow === 1 || dow === 4 || (dow === 6 && dayIdx % 4 === 0)) {
+      logs.push({ id: id++, date: ds, subjectId: 's4', minutes: [20,25,30,35,40,45][dayIdx % 6], memo: memos.s4[dayIdx % memos.s4.length] });
+    }
+  }
+  // Ensure streak: last 5 days (Apr 11-15) all have entries (some may already)
+  const streakDates = ['2026-04-11','2026-04-12','2026-04-13','2026-04-14','2026-04-15'];
+  for (const sd of streakDates) {
+    if (!logs.some(l => l.date === sd)) {
+      logs.push({ id: id++, date: sd, subjectId: ['s1','s2','s1','s2','s1'][streakDates.indexOf(sd)], minutes: 30, memo: memos.s1[0] });
+    }
+  }
+  // Make sure Apr 10 has no entry (to stop streak at 5)
+  const apr10 = logs.filter(l => l.date === '2026-04-10');
+  // Actually ensure a gap before streak
+  // Remove any entries on Apr 10
+  return logs.filter(l => l.date !== '2026-04-10');
+}
+
+function fmt(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth()+1).padStart(2,'0');
+  const dd = String(d.getDate()).padStart(2,'0');
+  return `${y}-${m}-${dd}`;
+}
+
+function loadData() {
+  const raw = localStorage.getItem(LS_KEY);
+  if (raw) {
+    try { return JSON.parse(raw); } catch(e) {}
+  }
+  const data = {
+    subjects: defaultSubjects(),
+    logs: generateDummyLogs(),
+    goals: defaultGoals(),
+  };
+  saveData(data);
+  return data;
+}
+
+function saveData(data) {
+  localStorage.setItem(LS_KEY, JSON.stringify(data));
+}
+
+let DATA = loadData();
+
+function activeSubjects() {
+  return DATA.subjects.filter(s => !s.archived);
+}
+
+function subjectById(id) {
+  return DATA.subjects.find(s => s.id === id);
+}
+
+function nextId() {
+  return DATA.logs.length ? Math.max(...DATA.logs.map(l=>l.id)) + 1 : 1;
+}
+
+// ══════════════════════════════════════════════
+// DATE HELPERS
+// ══════════════════════════════════════════════
+function today() { return TODAY_STR; }
+function parseDate(s) { const p = s.split('-'); return new Date(+p[0], +p[1]-1, +p[2]); }
+function daysBetween(a, b) { return Math.round((parseDate(b) - parseDate(a)) / 86400000); }
+
+function weekStart(dateStr) {
+  const d = parseDate(dateStr);
+  const dow = d.getDay(); // 0=Sun
+  const diff = dow === 0 ? 6 : dow - 1; // Mon=0
+  d.setDate(d.getDate() - diff);
+  return fmt(d);
+}
+
+function weekEnd(dateStr) {
+  const ws = weekStart(dateStr);
+  const d = parseDate(ws);
+  d.setDate(d.getDate() + 6);
+  return fmt(d);
+}
+
+function monthStart(dateStr) {
+  return dateStr.slice(0, 8) + '01';
+}
+
+function daysOfWeek(dateStr) {
+  const ws = weekStart(dateStr);
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const d = parseDate(ws);
+    d.setDate(d.getDate() + i);
+    days.push(fmt(d));
+  }
+  return days;
+}
+
+function formatMinutes(m) {
+  if (m < 60) return m + '分';
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return r > 0 ? `${h}時間${r}分` : `${h}時間`;
+}
+
+// ══════════════════════════════════════════════
+// NAVIGATION
+// ══════════════════════════════════════════════
+function go(page) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-' + page).classList.add('active');
+  document.querySelectorAll('.sidebar-nav button').forEach(b => {
+    b.classList.toggle('active', b.dataset.page === page);
+  });
+  closeSidebar();
+  renders[page]();
+}
+
+function toggleSidebar() {
+  document.querySelector('.sidebar').classList.toggle('open');
+  document.querySelector('.overlay').classList.toggle('open');
+}
+function closeSidebar() {
+  document.querySelector('.sidebar').classList.remove('open');
+  document.querySelector('.overlay').classList.remove('open');
+}
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ══════════════════════════════════════════════
+// DASHBOARD
+// ══════════════════════════════════════════════
+function renderDashboard() {
+  const t = today();
+  const logs = DATA.logs;
+
+  // Stats
+  const todayMins = logs.filter(l => l.date === t).reduce((s,l) => s + l.minutes, 0);
+  const wDays = daysOfWeek(t);
+  const weekMins = logs.filter(l => wDays.includes(l.date)).reduce((s,l) => s + l.minutes, 0);
+  const ms = monthStart(t);
+  const monthMins = logs.filter(l => l.date >= ms && l.date <= t).reduce((s,l) => s + l.minutes, 0);
+
+  // Streak
+  let streak = 0;
+  let checkDate = parseDate(t);
+  while (true) {
+    const ds = fmt(checkDate);
+    if (logs.some(l => l.date === ds)) {
+      streak++;
+      checkDate.setDate(checkDate.getDate() - 1);
+    } else break;
+  }
+
+  const streakFire = streak >= 3 ? ' \uD83D\uDD25' : '';
+  document.getElementById('dash-stats').innerHTML = `
+    <div class="stat-card"><div class="label">今日の学習時間</div><div class="value">${formatMinutes(todayMins)}</div></div>
+    <div class="stat-card"><div class="label">今週の学習時間</div><div class="value">${formatMinutes(weekMins)}</div></div>
+    <div class="stat-card"><div class="label">連続学習日数</div><div class="value streak">${streak}日${streakFire}</div></div>
+    <div class="stat-card"><div class="label">月間学習時間</div><div class="value">${formatMinutes(monthMins)}</div></div>
+  `;
+
+  // Subject cards
+  const subs = activeSubjects();
+  const dayLabels = ['月','火','水','木','金','土','日'];
+  let cardsHtml = '';
+  for (const sub of subs) {
+    const subWeekLogs = logs.filter(l => l.subjectId === sub.id && wDays.includes(l.date));
+    const subWeekMins = subWeekLogs.reduce((s,l) => s + l.minutes, 0);
+    const dailyMins = wDays.map(d => logs.filter(l => l.subjectId === sub.id && l.date === d).reduce((s,l) => s + l.minutes, 0));
+    const maxD = Math.max(...dailyMins, 1);
+    const target = (DATA.goals.weekly[sub.id] || 0) * 60;
+    const lastLog = logs.filter(l => l.subjectId === sub.id).sort((a,b) => b.date.localeCompare(a.date))[0];
+    const lastDate = lastLog ? lastLog.date : '-';
+
+    let bars = '';
+    for (let i = 0; i < 7; i++) {
+      const h = Math.max(2, (dailyMins[i] / maxD) * 36);
+      bars += `<div class="bar-col"><div class="bar" style="height:${dailyMins[i]?h:2}px;background:${dailyMins[i]?sub.color:'#e2e8f0'}"></div><div class="bar-label">${dayLabels[i]}</div></div>`;
+    }
+
+    cardsHtml += `
+      <div class="subject-card" onclick="go('detail');document.getElementById('detail-subject').value='${sub.id}';renderDetail()">
+        <div class="subject-header"><div class="subject-badge" style="background:${sub.color}"></div><span class="name">${sub.name}</span></div>
+        <div class="subject-meta"><span>今週: ${formatMinutes(subWeekMins)}</span><span>最終: ${lastDate}</span></div>
+        <div class="mini-bar-chart">${bars}</div>
+        <div class="goal-line">目標 ${DATA.goals.weekly[sub.id]||0}h/週 → <span class="actual">実績 ${(subWeekMins/60).toFixed(1)}h</span></div>
+      </div>`;
+  }
+  document.getElementById('dash-subjects').innerHTML = cardsHtml;
+
+  // Donut
+  const subMins = subs.map(s => ({ sub: s, mins: logs.filter(l => l.subjectId === s.id && l.date >= ms && l.date <= t).reduce((sum,l) => sum + l.minutes, 0) }));
+  const totalMonth = subMins.reduce((s,x) => s + x.mins, 0) || 1;
+  let conic = '';
+  let cumPct = 0;
+  let legendHtml = '';
+  const warns = [];
+  for (const sm of subMins) {
+    const pct = (sm.mins / totalMonth) * 100;
+    conic += `${sm.sub.color} ${cumPct}% ${cumPct + pct}%,`;
+    cumPct += pct;
+    legendHtml += `<div><span class="swatch" style="background:${sm.sub.color}"></span>${sm.sub.name}: ${formatMinutes(sm.mins)}（${pct.toFixed(0)}%）</div>`;
+    if (pct < 10 && totalMonth > 60) {
+      // check last log
+      const lastL = logs.filter(l => l.subjectId === sm.sub.id).sort((a,b) => b.date.localeCompare(a.date))[0];
+      const daysSince = lastL ? daysBetween(lastL.date, t) : 999;
+      if (daysSince > 14) {
+        warns.push(`${sm.sub.name}が2週間以上記録なし`);
+      } else {
+        warns.push(`${sm.sub.name}が手薄かも（${pct.toFixed(0)}%）`);
+      }
+    } else if (pct < 15 && totalMonth > 60) {
+      warns.push(`${sm.sub.name}が手薄かも（${pct.toFixed(0)}%）`);
+    }
+  }
+  conic = conic.slice(0, -1);
+  document.getElementById('dash-donut').style.background = `conic-gradient(${conic})`;
+  document.getElementById('dash-donut').innerHTML = `<div class="donut-hole">${formatMinutes(totalMonth === 1 ? 0 : totalMonth)}<br>今月合計</div>`;
+  document.getElementById('dash-donut-legend').innerHTML = legendHtml;
+  document.getElementById('dash-balance-warns').innerHTML = warns.map(w => `<div class="balance-warn">\u26A0 ${w}</div>`).join(' ');
+
+  // Heatmap (last 30 days)
+  renderHeatmap();
+}
+
+function renderHeatmap() {
+  const t = parseDate(today());
+  const dayLabels = ['月','火','水','木','金','土','日'];
+  // Go back to start: find the Monday of the week 4 weeks ago
+  const endDate = new Date(t);
+  // We want ~30 days ending today
+  const startDate = new Date(t);
+  startDate.setDate(startDate.getDate() - 29);
+  // Adjust to Monday
+  const startDow = startDate.getDay();
+  const mondayOffset = startDow === 0 ? -6 : 1 - startDow;
+  startDate.setDate(startDate.getDate() + mondayOffset);
+
+  let html = '<div class="hdr"></div>';
+  for (const dl of dayLabels) html += `<div class="hdr">${dl}</div>`;
+
+  let cur = new Date(startDate);
+  let weekNum = 1;
+  while (cur <= endDate) {
+    // Week label
+    const curDow = cur.getDay();
+    if (curDow === 1 || (cur.getTime() === startDate.getTime())) {
+      html += `<div class="week-label">W${weekNum}</div>`;
+      weekNum++;
+      // Fill empty cells before start if partial week
+      if (cur.getTime() === startDate.getTime() && curDow !== 1) {
+        const emptyBefore = curDow === 0 ? 6 : curDow - 1;
+        for (let i = 0; i < emptyBefore; i++) html += `<div></div>`;
+      }
+    }
+    const ds = fmt(cur);
+    const dayMins = DATA.logs.filter(l => l.date === ds).reduce((s,l) => s + l.minutes, 0);
+    let lvl = '';
+    if (dayMins > 0 && dayMins < 30) lvl = 'l1';
+    else if (dayMins >= 30 && dayMins < 60) lvl = 'l2';
+    else if (dayMins >= 60 && dayMins < 120) lvl = 'l3';
+    else if (dayMins >= 120) lvl = 'l4';
+    const isToday = ds === today() ? ' style="outline:2px solid #1e293b;outline-offset:-1px"' : '';
+    html += `<div class="heatmap-cell ${lvl}" data-mins="${dayMins}"${isToday}><span class="tip">${ds.slice(5)} ${formatMinutes(dayMins)}</span></div>`;
+
+    const nextDay = new Date(cur);
+    nextDay.setDate(nextDay.getDate() + 1);
+    // If we just did Sunday, next iteration will add week label
+    if (cur.getDay() === 0 && nextDay <= endDate) {
+      // new row
+    }
+    cur = nextDay;
+  }
+  // Fill remaining cells in last week
+  const lastDow = new Date(endDate).getDay();
+  if (lastDow !== 0) {
+    const remaining = lastDow === 0 ? 0 : 7 - (lastDow === 0 ? 7 : lastDow);
+    for (let i = 0; i < remaining; i++) html += `<div></div>`;
+  }
+
+  document.getElementById('dash-heatmap').innerHTML = html;
+}
+
+// ══════════════════════════════════════════════
+// LOG ENTRY
+// ══════════════════════════════════════════════
+let selectedSubject = null;
+let selectedDuration = null;
+
+function renderLog() {
+  document.getElementById('log-date').value = today();
+
+  // Subject buttons
+  const subs = activeSubjects();
+  document.getElementById('log-subjects').innerHTML = subs.map(s =>
+    `<button data-sid="${s.id}" onclick="selectSubject('${s.id}')" style="border-color:${selectedSubject===s.id?s.color:'var(--border)'};background:${selectedSubject===s.id?s.color:'var(--card)'};color:${selectedSubject===s.id?'#fff':'var(--text)'}">${s.name}</button>`
+  ).join('');
+
+  // Duration buttons
+  const durs = [{l:'15分',v:15},{l:'30分',v:30},{l:'45分',v:45},{l:'1時間',v:60},{l:'1.5時間',v:90},{l:'2時間',v:120}];
+  document.getElementById('log-durations').innerHTML = durs.map(d =>
+    `<button class="${selectedDuration===d.v?'selected':''}" onclick="selectDuration(${d.v})">${d.l}</button>`
+  ).join('');
+
+  // Today's logs
+  renderLogList('log-today', DATA.logs.filter(l => l.date === today()));
+  // This week's logs (excl today)
+  const wDays = daysOfWeek(today());
+  renderLogList('log-week', DATA.logs.filter(l => wDays.includes(l.date) && l.date !== today()));
+}
+
+function selectSubject(sid) {
+  selectedSubject = sid;
+  renderLog();
+}
+
+function selectDuration(v) {
+  selectedDuration = v;
+  document.getElementById('log-custom-min').value = '';
+  renderLog();
+}
+
+function renderLogList(elId, logs) {
+  const sorted = [...logs].sort((a,b) => b.date.localeCompare(a.date) || b.id - a.id);
+  if (!sorted.length) {
+    document.getElementById(elId).innerHTML = '<div style="font-size:.85rem;color:var(--dim);padding:8px 0">記録なし</div>';
+    return;
+  }
+  document.getElementById(elId).innerHTML = sorted.map(l => {
+    const sub = subjectById(l.subjectId);
+    return `<div class="log-item">
+      <div class="dot" style="background:${sub?sub.color:'#ccc'}"></div>
+      <div class="info">
+        <div class="top">${sub?sub.name:'?'} - ${formatMinutes(l.minutes)} <span style="color:var(--dim);font-weight:400;font-size:.78rem">${l.date}</span></div>
+        <div class="memo">${l.memo||''}</div>
+      </div>
+      <div class="actions"><button onclick="deleteLog(${l.id})">&#10005;</button></div>
+    </div>`;
+  }).join('');
+}
+
+function saveLog() {
+  const date = document.getElementById('log-date').value;
+  const custom = parseInt(document.getElementById('log-custom-min').value);
+  const mins = custom > 0 ? custom : selectedDuration;
+  const memo = document.getElementById('log-memo').value.trim();
+
+  if (!selectedSubject) { toast('科目を選択してください'); return; }
+  if (!mins) { toast('学習時間を選択してください'); return; }
+
+  DATA.logs.push({ id: nextId(), date, subjectId: selectedSubject, minutes: mins, memo });
+  saveData(DATA);
+  document.getElementById('log-memo').value = '';
+  document.getElementById('log-custom-min').value = '';
+  selectedDuration = null;
+  toast('記録しました！');
+  renderLog();
+}
+
+function deleteLog(id) {
+  DATA.logs = DATA.logs.filter(l => l.id !== id);
+  saveData(DATA);
+  toast('削除しました');
+  renderLog();
+}
+
+// ══════════════════════════════════════════════
+// SUBJECT DETAIL
+// ══════════════════════════════════════════════
+function renderDetail() {
+  const sel = document.getElementById('detail-subject');
+  const subs = activeSubjects();
+  if (!sel.options.length || sel.options.length !== subs.length) {
+    sel.innerHTML = subs.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+  }
+  const sid = sel.value;
+  const sub = subjectById(sid);
+  if (!sub) return;
+  const logs = DATA.logs.filter(l => l.subjectId === sid);
+  const t = today();
+
+  // Last 8 weeks trend
+  const weeks = [];
+  for (let i = 7; i >= 0; i--) {
+    const d = parseDate(t);
+    d.setDate(d.getDate() - i * 7);
+    const ws = weekStart(fmt(d));
+    const we = weekEnd(fmt(d));
+    const wMins = logs.filter(l => l.date >= ws && l.date <= we).reduce((s,l) => s + l.minutes, 0);
+    const wLabel = ws.slice(5);
+    weeks.push({ label: wLabel, mins: wMins });
+  }
+  const maxW = Math.max(...weeks.map(w => w.mins), 1);
+
+  let trendHtml = '<div class="trend-chart">';
+  for (const w of weeks) {
+    const h = Math.max(2, (w.mins / maxW) * 110);
+    trendHtml += `<div class="trend-bar-wrap"><div class="trend-bar" style="height:${h}px;background:${sub.color}"></div><div class="trend-label">${w.label}</div><div class="trend-label" style="font-weight:600">${(w.mins/60).toFixed(1)}h</div></div>`;
+  }
+  trendHtml += '</div>';
+
+  // Stats
+  const totalHours = (logs.reduce((s,l) => s + l.minutes, 0) / 60).toFixed(1);
+  const datesStudied = [...new Set(logs.map(l => l.date))];
+  const avgDaily = datesStudied.length ? (logs.reduce((s,l) => s + l.minutes, 0) / datesStudied.length).toFixed(0) : 0;
+  // Most studied day of week
+  const dowCounts = [0,0,0,0,0,0,0];
+  for (const l of logs) {
+    const d = parseDate(l.date);
+    dowCounts[d.getDay()] += l.minutes;
+  }
+  const dowNames = ['日','月','火','水','木','金','土'];
+  const bestDow = dowNames[dowCounts.indexOf(Math.max(...dowCounts))];
+
+  // Recent logs
+  const recent = [...logs].sort((a,b) => b.date.localeCompare(a.date)).slice(0, 15);
+  let recentHtml = recent.map(l => `<div class="log-item">
+    <div class="dot" style="background:${sub.color}"></div>
+    <div class="info"><div class="top">${formatMinutes(l.minutes)} <span style="color:var(--dim);font-weight:400;font-size:.78rem">${l.date}</span></div><div class="memo">${l.memo||''}</div></div>
+  </div>`).join('');
+
+  document.getElementById('detail-content').innerHTML = `
+    <h2 style="color:${sub.color}">${sub.name} - 週別トレンド（8週間）</h2>
+    <div class="card">${trendHtml}</div>
+    <div class="detail-stats">
+      <div class="detail-stat"><div class="val" style="color:${sub.color}">${totalHours}h</div><div class="lbl">累計学習時間</div></div>
+      <div class="detail-stat"><div class="val">${avgDaily}分</div><div class="lbl">学習日の平均</div></div>
+      <div class="detail-stat"><div class="val">${bestDow}曜日</div><div class="lbl">最多学習曜日</div></div>
+      <div class="detail-stat"><div class="val">${datesStudied.length}日</div><div class="lbl">学習した日数</div></div>
+    </div>
+    <h2>最近の記録</h2>
+    <div class="log-list">${recentHtml || '<div style="font-size:.85rem;color:var(--dim)">記録なし</div>'}</div>
+  `;
+}
+
+// ══════════════════════════════════════════════
+// GOALS
+// ══════════════════════════════════════════════
+function renderGoals() {
+  const subs = activeSubjects();
+  const goals = DATA.goals;
+  let html = '';
+
+  for (const sub of subs) {
+    const weeklyTarget = goals.weekly[sub.id] || 0;
+    const milestones = goals.milestones[sub.id] || [];
+
+    let msHtml = milestones.map((m, i) => `
+      <div class="milestone-item">
+        <input type="checkbox" ${m.done?'checked':''} onchange="toggleMilestone('${sub.id}',${i})">
+        <span class="mtext ${m.done?'done':''}">${m.text}</span>
+        <button onclick="removeMilestone('${sub.id}',${i})">&#10005;</button>
+      </div>
+    `).join('');
+
+    html += `
+      <div class="goal-subject">
+        <div class="gh"><div class="subject-badge" style="background:${sub.color}"></div><h3>${sub.name}</h3></div>
+        <div class="goal-input-row">
+          <label>週間目標（時間）</label>
+          <input type="number" value="${weeklyTarget}" min="0" max="40" step="0.5" onchange="setWeeklyGoal('${sub.id}',this.value)">
+        </div>
+        <div style="font-size:.82rem;color:var(--dim);margin-bottom:6px">マイルストーン</div>
+        <div class="milestone-list">${msHtml}</div>
+        <div class="add-milestone">
+          <input type="text" id="ms-input-${sub.id}" placeholder="新しいマイルストーン...">
+          <button onclick="addMilestone('${sub.id}')">追加</button>
+        </div>
+      </div>
+    `;
+  }
+
+  document.getElementById('goals-subjects').innerHTML = html;
+
+  // Total target
+  const totalTarget = subs.reduce((s, sub) => s + (goals.weekly[sub.id] || 0), 0);
+  document.getElementById('goals-total-target').innerHTML = `合計週間目標: <strong>${totalTarget}時間</strong>`;
+  document.getElementById('goals-rest-day').value = goals.restDay || '';
+}
+
+function setWeeklyGoal(sid, val) {
+  DATA.goals.weekly[sid] = parseFloat(val) || 0;
+  saveData(DATA);
+}
+
+function toggleMilestone(sid, idx) {
+  if (!DATA.goals.milestones[sid]) return;
+  DATA.goals.milestones[sid][idx].done = !DATA.goals.milestones[sid][idx].done;
+  saveData(DATA);
+  renderGoals();
+}
+
+function removeMilestone(sid, idx) {
+  if (!DATA.goals.milestones[sid]) return;
+  DATA.goals.milestones[sid].splice(idx, 1);
+  saveData(DATA);
+  renderGoals();
+}
+
+function addMilestone(sid) {
+  const input = document.getElementById('ms-input-' + sid);
+  const text = input.value.trim();
+  if (!text) return;
+  if (!DATA.goals.milestones[sid]) DATA.goals.milestones[sid] = [];
+  DATA.goals.milestones[sid].push({ text, done: false });
+  input.value = '';
+  saveData(DATA);
+  renderGoals();
+}
+
+function saveGoals() {
+  DATA.goals.restDay = document.getElementById('goals-rest-day').value;
+  saveData(DATA);
+}
+
+// ══════════════════════════════════════════════
+// SETTINGS
+// ══════════════════════════════════════════════
+function renderSettings() {
+  const subs = DATA.subjects;
+  document.getElementById('settings-subjects').innerHTML = subs.map(s => `
+    <div class="subject-mgmt-item">
+      <input type="color" value="${s.color}" onchange="updateSubject('${s.id}','color',this.value)">
+      <input type="text" value="${s.name}" onchange="updateSubject('${s.id}','name',this.value)">
+      <button class="btn" onclick="toggleArchive('${s.id}')">${s.archived ? '復元' : 'アーカイブ'}</button>
+    </div>
+  `).join('');
+}
+
+function updateSubject(sid, field, val) {
+  const s = DATA.subjects.find(x => x.id === sid);
+  if (s) { s[field] = val; saveData(DATA); toast('更新しました'); }
+}
+
+function toggleArchive(sid) {
+  const s = DATA.subjects.find(x => x.id === sid);
+  if (s) { s.archived = !s.archived; saveData(DATA); renderSettings(); toast(s.archived ? 'アーカイブしました' : '復元しました'); }
+}
+
+function addSubject() {
+  const id = 's' + Date.now();
+  DATA.subjects.push({ id, name: '新しい科目', color: '#6b7280', archived: false });
+  DATA.goals.weekly[id] = 0;
+  DATA.goals.milestones[id] = [];
+  saveData(DATA);
+  renderSettings();
+}
+
+function exportData() {
+  const blob = new Blob([JSON.stringify(DATA, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'studyboard_export_' + today() + '.json';
+  a.click();
+  toast('エクスポートしました');
+}
+
+function importData(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(ev) {
+    try {
+      const imported = JSON.parse(ev.target.result);
+      if (imported.subjects && imported.logs) {
+        DATA = imported;
+        saveData(DATA);
+        toast('インポートしました');
+        go('dashboard');
+      } else {
+        toast('無効なデータ形式です');
+      }
+    } catch(err) {
+      toast('読み込みエラー');
+    }
+  };
+  reader.readAsText(file);
+}
+
+function confirmReset() {
+  const mbg = document.getElementById('modal-bg');
+  document.getElementById('modal').innerHTML = `
+    <h3>全データリセット</h3>
+    <p style="font-size:.9rem;margin-bottom:14px">すべての学習記録・目標・設定が削除されます。この操作は取り消せません。</p>
+    <div class="btn-row">
+      <button class="btn" onclick="document.getElementById('modal-bg').classList.remove('open')">キャンセル</button>
+      <button class="btn btn-danger" onclick="resetAll()">リセットする</button>
+    </div>
+  `;
+  mbg.classList.add('open');
+}
+
+function resetAll() {
+  localStorage.removeItem(LS_KEY);
+  DATA = loadData();
+  document.getElementById('modal-bg').classList.remove('open');
+  toast('リセットしました');
+  go('dashboard');
+}
+
+// ══════════════════════════════════════════════
+// RENDER MAP
+// ══════════════════════════════════════════════
+const renders = {
+  dashboard: renderDashboard,
+  log: renderLog,
+  detail: renderDetail,
+  goals: renderGoals,
+  settings: renderSettings,
+};
+
+// Init
+renderDashboard();
+</script>
+</body>
+</html>
