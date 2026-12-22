@@ -58,7 +58,7 @@ body::before {
   background: var(--sumi); color: #f1f5f9;
   display: flex; flex-direction: column;
   z-index: 100;
-  transition: transform .25s ease;
+  transition: transform .25s ease, visibility .25s;
 }
 .sidebar-logo {
   padding: 20px 18px 12px;
@@ -363,6 +363,7 @@ textarea { resize: vertical; min-height: 60px; }
   transition: opacity .3s;
   pointer-events: none;
 }
+.toast { bottom: calc(24px + var(--unsaved-h, 0px)); width: max-content; max-width: calc(100vw - 24px); text-align: center; }
 .toast.show { opacity: 1; }
 .quick-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 14px; }
 .quick-row button, .note-row button, .toast button, .modal .btn, .btn { min-height: 44px; }
@@ -374,6 +375,18 @@ textarea { resize: vertical; min-height: 60px; }
 .toast.show.undo { pointer-events: auto; }
 .log-item .actions button, .milestone-item button { min-width: 44px; min-height: 44px; }
 .log-subject-btns button, .dur-btns button, .sidebar-nav button { min-height: 44px; }
+.unsaved { position: fixed; left: var(--sidebar-w); right: 0; bottom: 0; z-index: 250; background: var(--card); border-top: 3px solid var(--shu-deep); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); font-size: .85rem; max-height: 60dvh; overflow-y: auto; box-shadow: 0 -4px 16px rgba(10,10,15,.12); }
+.unsaved strong { display: block; color: var(--shu-deep); font-size: .95rem; }
+.unsaved ul { margin: 4px 0 4px 1.2em; overflow-wrap: anywhere; }
+.unsaved .btn-row { margin-top: 6px; }
+.unsaved .btn-primary:hover { background: var(--ai-deep); }
+@media (max-width: 768px) { .unsaved { left: 0; } .sidebar { visibility: hidden; } .sidebar.open { visibility: visible; } }
+.custom-dur input[type="number"] { width: 90px; }
+.custom-dur span { white-space: nowrap; }
+.link-btn { min-height: 44px; padding: 0; background: none; border: none; color: var(--ai); font: inherit; font-size: .88rem; text-decoration: underline; cursor: pointer; }
+/* スマートフォンでは、本文がメニューのボタンの下を通らないように上に帯を敷く */
+@media (max-width: 768px) { .main::before { content: 'StudyBoard'; position: fixed; top: 0; left: 0; right: 0; height: 60px; z-index: 90; background: var(--kami); border-bottom: 1px solid var(--border); padding-left: 64px; line-height: 60px; font-weight: 700; white-space: nowrap; overflow: hidden; } .main { padding-top: 76px; } .hamburger { top: 10px; z-index: 98; } }
+@media print { .sidebar, .hamburger, .overlay, .toast, .unsaved, .main::before, body::before { display: none !important; } .main { margin: 0; padding: 0; } body { padding: 0 !important; background: #fff; } }
 .subject-card:focus-visible, button:focus-visible { outline: 2px solid var(--ai); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
 </style>
@@ -427,6 +440,7 @@ textarea { resize: vertical; min-height: 60px; }
     <div class="quick-row" id="quick-subjects" role="group" aria-label="科目"></div>
     <div class="quick-label">時間を押すと、そのまま記録します</div>
     <div class="quick-row" id="quick-durations" role="group" aria-label="時間を選んで記録"></div>
+    <button type="button" class="link-btn" onclick="showToday()">今日の記録を見る・直す</button>
   </div>
   <div class="stat-grid" id="dash-stats"></div>
   <h2>科目別サマリー</h2>
@@ -514,8 +528,8 @@ textarea { resize: vertical; min-height: 60px; }
   <div class="setting-section">
     <h3>データ管理</h3>
     <div class="btn-row">
-      <button class="btn btn-primary" onclick="exportData()">JSON エクスポート</button>
-      <label class="btn" style="cursor:pointer">JSON インポート<input type="file" accept=".json" onchange="importData(event)" hidden></label>
+      <button class="btn btn-primary" onclick="exportData()">控えを書き出す(JSON)</button>
+      <label class="btn" style="cursor:pointer">控えを読み込む<input type="file" accept=".json" onchange="importData(event)" hidden></label>
       <button class="btn btn-danger" onclick="confirmReset()">全データリセット</button>
     </div>
   </div>
@@ -525,6 +539,9 @@ textarea { resize: vertical; min-height: 60px; }
 
 <!-- Toast -->
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- 保存できていないときの知らせ -->
+<div class="unsaved" id="unsaved" role="alert" hidden></div>
 
 <!-- Modal -->
 <div class="modal-bg" id="modal-bg">
@@ -633,8 +650,13 @@ function normalize(raw) {
     color: /^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#6b7280',
     archived: !!x.archived
   }));
-  const logs = keep(raw.logs, x => isObj(x) && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && Number(x.minutes) > 0).map((x, i) => Object.assign({}, x, {
-    id: Number.isFinite(x.id) ? x.id : Date.now() + i,
+  const kept = keep(raw.logs, x => isObj(x) && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && Number(x.minutes) > 0);
+  // 番号の欠けと重なりは振り直す。保存の前に読み直すので、何度読んでも同じ番号になるようにする
+  let top = kept.reduce((m, x) => Number.isFinite(x.id) && x.id > m ? x.id : m, 0);
+  const used = new Set();
+  const uniqueId = v => { const id = Number.isFinite(v) && !used.has(v) ? v : ++top; used.add(id); return id; };
+  const logs = kept.map(x => Object.assign({}, x, {
+    id: uniqueId(x.id),
     minutes: Number(x.minutes),
     memo: String(x.memo == null ? '' : x.memo)
   }));
@@ -673,9 +695,11 @@ function brokenKeys() {
   return storageKeys().filter(k => k.startsWith(LS_KEY + '_broken')).sort();
 }
 
+// 端末の保存を読む。読めない(例外)ときは呼び出し元へそのまま伝える
 function loadData() {
+  SAVE_BLOCKED = false;
   const raw = localStorage.getItem(LS_KEY);
-  if (!raw) return emptyData();
+  if (raw === null) return emptyData();
   let res = null;
   try { res = normalize(JSON.parse(raw)); } catch(e) {}
   if (!res || res.dropped) {
@@ -687,13 +711,94 @@ function loadData() {
   return res ? res.data : emptyData();
 }
 
-function saveData(data) {
-  if (SAVE_BLOCKED) return;
-  try { localStorage.setItem(LS_KEY, JSON.stringify(data)); }
-  catch(e) { toast('保存できませんでした。端末の空き容量を確かめてください'); }
+let STORAGE_OFF = false;
+function initData() {
+  try { return loadData(); }
+  catch(e) { STORAGE_OFF = true; return emptyData(); }
 }
 
-let DATA = loadData();
+let DATA = initData();
+
+// 保存できていない変更。画面の記録(DATA)は端末に保存できた内容だけにする
+let unsaved = [];
+
+// 保存の直前に端末の内容を読み直し、そこへ変更を足して書く(別のタブの記録を消さない)。
+// 成否を返す。失敗したら DATA は変えず、やり直せるように変更を控える
+function commit(label, key, apply, after) {
+  try {
+    const next = loadData();
+    if (SAVE_BLOCKED) throw new Error('blocked');
+    apply(next);
+    localStorage.setItem(LS_KEY, JSON.stringify(next));
+    DATA = next;
+    STORAGE_OFF = false;
+  } catch(e) {
+    unsaved = unsaved.filter(u => u.key !== key).concat({ label, key, apply, after });
+    renderUnsaved();
+    return false;
+  }
+  unsaved = unsaved.filter(u => u.key !== key);
+  if (after) after();
+  renderUnsaved();
+  return true;
+}
+
+function renderUnsaved() {
+  const el = document.getElementById('unsaved');
+  const show = unsaved.length > 0 || STORAGE_OFF;
+  el.hidden = !show;
+  if (show) {
+    const why = SAVE_BLOCKED ? '読めない保存データがあり、上書きしないために保存を止めています。'
+      : STORAGE_OFF ? 'このブラウザでは端末に保存できません(プライベートブラウズや、保存を許可しない設定など)。'
+      : '端末の空き容量と、ブラウザの設定を確かめてください。';
+    el.innerHTML = unsaved.length
+      ? `<strong>保存できていません</strong><div>${why}</div><ul>${unsaved.slice(-3).map(u => `<li>${esc(u.label)}</li>`).join('')}${unsaved.length > 3 ? `<li>ほか${unsaved.length - 3}件</li>` : ''}</ul>
+        <div class="btn-row"><button type="button" class="btn btn-primary" onclick="retrySave()">もう一度保存する</button><button type="button" class="btn" onclick="exportData()">書き出して残す</button><button type="button" class="btn" onclick="discardUnsaved()">取りやめる</button></div>`
+      : `<strong>記録を保存できません</strong><div>${why}このまま記録しても残りません。</div>`;
+  }
+  if (document.documentElement) {
+    const h = show ? el.offsetHeight : 0;
+    document.body.style.paddingBottom = h ? h + 'px' : '';
+    document.documentElement.style.setProperty('--unsaved-h', h + 'px');
+  }
+}
+
+function retrySave() {
+  const n = unsaved.length;
+  let ok = 0;
+  for (const u of unsaved.slice()) if (commit(u.label, u.key, u.apply, u.after)) ok++;
+  rerender();
+  toast(ok === n ? '保存しました' : 'まだ保存できません');
+}
+
+function discardUnsaved() {
+  if (!confirm('保存できていない変更を取りやめます。よろしいですか。')) return;
+  unsaved = [];
+  renderUnsaved();
+  rerender();
+}
+
+// いまの画面を描き直す。入力中の文字は残す
+function rerender() {
+  const page = document.querySelector('.sidebar-nav button.active').dataset.page;
+  const active = document.activeElement;
+  if (page === 'settings' && active && active.type === 'text') return;
+  const typed = Array.from(document.querySelectorAll('[id^="ms-input-"]'), el => [el.id, el.value, el === active]);
+  renders[page]();
+  for (const [id, value, focused] of typed) {
+    const el = document.getElementById(id);
+    if (el) { el.value = value; if (focused) el.focus(); }
+  }
+}
+
+// 連打で同じ記録が二重に入らないようにする
+let lastPress = { key: '', at: 0 };
+function repeated(key) {
+  const now = Date.now();
+  const same = lastPress.key === key && now - lastPress.at < 600;
+  lastPress = { key, at: now };
+  return same;
+}
 
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -705,8 +810,9 @@ function subjectById(id) {
   return DATA.subjects.find(s => s.id === id);
 }
 
-function nextId() {
-  return DATA.logs.length ? Math.max(...DATA.logs.map(l=>l.id)) + 1 : 1;
+// 消した記録の番号を使い回さないように、時刻より小さくしない
+function nextId(logs) {
+  return logs.reduce((m, l) => Math.max(m, l.id + 1), Date.now());
 }
 
 // ══════════════════════════════════════════════
@@ -777,6 +883,9 @@ function closeSidebar() {
 }
 
 let toastTimer = null;
+function hideToast() {
+  document.getElementById('toast').classList.remove('show', 'undo');
+}
 function toast(msg, undo) {
   const t = document.getElementById('toast');
   t.textContent = msg;
@@ -947,6 +1056,11 @@ function openSubject(sid) {
 
 // 2タップ以内の記録。科目は直前に記録したものを選んでおく
 let quickSubject = null;
+function showToday() {
+  go('log');
+  document.getElementById('log-today').previousElementSibling.scrollIntoView();
+  window.scrollBy(0, -70);
+}
 function renderQuick() {
   const subs = activeSubjects();
   if (!subs.some(s => s.id === quickSubject)) {
@@ -967,15 +1081,22 @@ function pickQuick(sid) {
 }
 function quickSave(mins) {
   if (!quickSubject) { toast('科目を選んでください'); return; }
-  const id = nextId();
-  DATA.logs.push({ id, date: today(), subjectId: quickSubject, minutes: mins, memo: '' });
-  saveData(DATA);
+  const sid = quickSubject, date = today();
+  if (repeated('quick|' + sid + '|' + mins)) return;
+  const name = `${subjectById(sid).name} ${formatMinutes(mins)}`;
+  let added = null;
+  const ok = commit(name + 'の記録', ['quick', date, sid, mins].join('|'), d => {
+    added = { id: nextId(d.logs), date, subjectId: sid, minutes: mins, memo: '' };
+    d.logs.push(added);
+  });
   renderDashboard();
   refocus(`#quick-durations [data-min="${mins}"]`);
-  toast(`${subjectById(quickSubject).name} ${formatMinutes(mins)}を記録しました`, () => {
-    DATA.logs = DATA.logs.filter(l => l.id !== id);
-    saveData(DATA);
+  if (!ok) { hideToast(); return; }
+  const key = logKey(added);
+  toast(`${name}を記録しました`, () => {
+    const undone = commit(name + 'の取り消し', 'undo|' + key, d => { d.logs = d.logs.filter(l => logKey(l) !== key); });
     renderDashboard();
+    if (undone) toast('取り消しました');
   });
 }
 
@@ -999,7 +1120,7 @@ function renderNotes() {
   const sample = sampleCounts();
   const old415 = DATA.logs.filter(l => l.date === '2026-04-15' && !isSampleLog(l));
   let broken = [], noticed = null;
-  try { broken = brokenKeys(); noticed = localStorage.getItem(NOTICE_KEY); } catch(e) {}
+  try { broken = brokenKeys(); noticed = localStorage.getItem(NOTICE_KEY) || noticeClosed; } catch(e) {}
   let html = '';
   if (sampleUndo) html += `<div class="card note-row"><span>サンプルを消しました。</span><button type="button" class="btn" onclick="restoreSamples()">元に戻す</button></div>`;
   else if (sample.logs || sample.milestones) html += `<div class="card note-row"><span>最初から入っていた架空のサンプルが残っています(記録${sample.logs}件、マイルストーン${sample.milestones}件)。</span><button type="button" class="btn" onclick="removeSamples()">サンプルを消す</button></div>`;
@@ -1009,33 +1130,40 @@ function renderNotes() {
   });
   document.getElementById('dash-notes').innerHTML = html;
 }
+let noticeClosed = false;
 function dismissNotice() {
+  noticeClosed = true;
   try { localStorage.setItem(NOTICE_KEY, '1'); } catch(e) {}
   renderDashboard();
 }
 function removeSamples() {
   if (!confirm('手を加えていないサンプルの記録とマイルストーンを消します。よろしいですか。')) return;
-  try { localStorage.setItem(LS_KEY + '_before_sample_' + Date.now(), JSON.stringify(DATA)); }
+  const copyKey = LS_KEY + '_before_sample_' + Date.now();
+  try { localStorage.setItem(copyKey, JSON.stringify(DATA)); }
   catch(e) { toast('控えを残せないため、消しませんでした'); return; }
-  sampleUndo = { logs: DATA.logs.filter(isSampleLog), milestones: JSON.parse(JSON.stringify(DATA.goals.milestones)) };
-  DATA.logs = DATA.logs.filter(l => !isSampleLog(l));
-  for (const [sid, list] of Object.entries(DATA.goals.milestones)) DATA.goals.milestones[sid] = list.filter(m => !isSampleMilestone(sid, m));
-  saveData(DATA);
+  let removed = null;
+  const ok = commit('架空のサンプルの削除', 'samples', d => {
+    removed = { logs: d.logs.filter(isSampleLog), milestones: JSON.parse(JSON.stringify(d.goals.milestones)) };
+    d.logs = d.logs.filter(l => !isSampleLog(l));
+    for (const [sid, list] of Object.entries(d.goals.milestones)) d.goals.milestones[sid] = list.filter(m => !isSampleMilestone(sid, m));
+  }, () => { sampleUndo = removed; });
+  if (!ok) { try { localStorage.removeItem(copyKey); } catch(e) {} }
   renderDashboard();
 }
 function restoreSamples() {
   if (!sampleUndo) return;
-  // 消したあとに付けた記録と番号が重なったら、新しい方の番号を振り直す
-  const ids = new Set(sampleUndo.logs.map(l => l.id));
-  let next = Math.max(0, ...DATA.logs.map(l => l.id), ...ids) + 1;
-  DATA.logs.forEach(l => { if (ids.has(l.id)) l.id = next++; });
-  DATA.logs = sampleUndo.logs.concat(DATA.logs);
-  for (const [sid, list] of Object.entries(sampleUndo.milestones)) {
-    const back = list.filter(m => isSampleMilestone(sid, m));
-    DATA.goals.milestones[sid] = back.concat(DATA.goals.milestones[sid] || []);
-  }
-  sampleUndo = null;
-  saveData(DATA);
+  const back = sampleUndo;
+  commit('消したサンプルを元に戻す', 'samples', d => {
+    // 消したあとに付けた記録と番号が重なったら、新しい方の番号を振り直す
+    const ids = new Set(back.logs.map(l => l.id));
+    let next = Math.max(0, ...d.logs.map(l => l.id), ...ids) + 1;
+    d.logs.forEach(l => { if (ids.has(l.id)) l.id = next++; });
+    d.logs = back.logs.concat(d.logs);
+    for (const [sid, list] of Object.entries(back.milestones)) {
+      const old = list.filter(m => isSampleMilestone(sid, m));
+      d.goals.milestones[sid] = old.concat(d.goals.milestones[sid] || []);
+    }
+  }, () => { sampleUndo = null; });
   renderDashboard();
 }
 
@@ -1107,38 +1235,53 @@ function renderLogList(elId, logs) {
 }
 
 function saveLog() {
+  syncDate(); // 開いたまま日付が変わっていたら、今日にする
   const date = document.getElementById('log-date').value || today();
-  const custom = parseInt(document.getElementById('log-custom-min').value);
+  const rawCustom = document.getElementById('log-custom-min').value;
+  const custom = parseInt(rawCustom);
   const mins = custom > 0 ? custom : selectedDuration;
-  const memo = document.getElementById('log-memo').value.trim();
+  const rawMemo = document.getElementById('log-memo').value;
+  const memo = rawMemo.trim();
+  const sid = selectedSubject;
 
-  if (!selectedSubject) { toast('科目を選択してください'); return; }
-  if (!mins) { toast('学習時間を選択してください'); return; }
+  if (repeated(['log', date, sid, rawCustom || selectedDuration, memo].join('|'))) return;
+  if (!sid) { toast('科目を選択してください'); return; }
+  if (!mins) { if (!selectedDuration && !rawCustom && lastSaved && Date.now() - lastSaved < 600) return; toast('学習時間を選択してください'); return; }
 
-  DATA.logs.push({ id: nextId(), date, subjectId: selectedSubject, minutes: mins, memo });
-  saveData(DATA);
-  document.getElementById('log-memo').value = '';
-  document.getElementById('log-custom-min').value = '';
-  selectedDuration = null;
-  toast('記録しました');
+  const ok = commit(`${date} ${subjectById(sid).name} ${formatMinutes(mins)}の記録`, ['log', date, sid, mins, memo].join('|'),
+    d => { d.logs.push({ id: nextId(d.logs), date, subjectId: sid, minutes: mins, memo }); },
+    () => {
+      // 保存できたときだけ入力を空にする(そのあと書き直した内容は残す)
+      const m = document.getElementById('log-memo'), c = document.getElementById('log-custom-min');
+      if (m.value === rawMemo) m.value = '';
+      if (c.value === rawCustom) c.value = '';
+      selectedDuration = null;
+      lastSaved = Date.now();
+    });
   renderLog();
+  if (ok) toast('記録しました'); else hideToast();
 }
+let lastSaved = 0;
 
 function changeLogDate(id, value) {
   const log = DATA.logs.find(l => l.id === id);
   if (!log || !/^\d{4}-\d{2}-\d{2}$/.test(value)) { renderDetail(); return; }
-  log.date = value;
-  saveData(DATA);
+  const ok = commit(`記録の日付の変更(${log.date} → ${value})`, 'date|' + id, d => {
+    const target = d.logs.find(l => l.id === id);
+    if (target) target.date = value;
+  });
   renderDetail();
-  toast('日付を直しました');
+  if (ok) toast('日付を直しました'); else hideToast();
 }
 
 function deleteLog(id) {
-  if (!confirm('この記録を削除します。よろしいですか。')) return;
-  DATA.logs = DATA.logs.filter(l => l.id !== id);
-  saveData(DATA);
-  toast('削除しました');
-  renders[document.querySelector('.sidebar-nav button.active').dataset.page]();
+  const log = DATA.logs.find(l => l.id === id);
+  if (!log || !confirm('この記録を削除します。よろしいですか。')) return;
+  const sub = subjectById(log.subjectId);
+  const ok = commit(`${log.date} ${sub ? sub.name : ''} ${formatMinutes(log.minutes)}の削除`, 'delete|' + id,
+    d => { d.logs = d.logs.filter(l => l.id !== id); });
+  rerender();
+  if (ok) toast('削除しました'); else hideToast();
 }
 
 // ══════════════════════════════════════════════
@@ -1219,10 +1362,12 @@ function renderGoals() {
   const subs = activeSubjects();
   const goals = DATA.goals;
   let html = '';
+  shownMilestones = {};
 
   for (const sub of subs) {
     const weeklyTarget = goals.weekly[sub.id] || 0;
     const milestones = goals.milestones[sub.id] || [];
+    shownMilestones[sub.id] = milestones.map(m => m.text);
 
     let msHtml = milestones.map((m, i) => `
       <div class="milestone-item">
@@ -1251,45 +1396,69 @@ function renderGoals() {
 
   document.getElementById('goals-subjects').innerHTML = html;
 
-  // Total target
-  const totalTarget = subs.reduce((s, sub) => s + (goals.weekly[sub.id] || 0), 0);
-  document.getElementById('goals-total-target').innerHTML = `合計週間目標: <strong>${totalTarget}時間</strong>`;
+  renderTotalTarget();
   document.getElementById('goals-rest-day').value = goals.restDay || '';
 }
 
+function renderTotalTarget() {
+  const total = activeSubjects().reduce((s, sub) => s + (DATA.goals.weekly[sub.id] || 0), 0);
+  document.getElementById('goals-total-target').innerHTML = `合計週間目標: <strong>${total}時間</strong>`;
+}
+
+const subjectName = sid => { const s = subjectById(sid); return s ? s.name : ''; };
+
 function setWeeklyGoal(sid, val) {
-  DATA.goals.weekly[sid] = parseFloat(val) || 0;
-  saveData(DATA);
+  const hours = parseFloat(val) || 0;
+  const ok = commit(`${subjectName(sid)}の週間目標(${hours}時間)`, 'weekly|' + sid, d => { d.goals.weekly[sid] = hours; });
+  if (ok) renderTotalTarget(); else renderGoals();
+}
+
+// 描いた時点の文言で項目を探す(別のタブで並びが変わっても、違う項目を触らない)
+let shownMilestones = {};
+function milestoneAt(list, idx, text) {
+  return list && list[idx] && list[idx].text === text ? idx : (list || []).findIndex(m => m.text === text);
 }
 
 function toggleMilestone(sid, idx) {
-  if (!DATA.goals.milestones[sid]) return;
-  DATA.goals.milestones[sid][idx].done = !DATA.goals.milestones[sid][idx].done;
-  saveData(DATA);
-  renderGoals();
+  const text = (shownMilestones[sid] || [])[idx];
+  const list = DATA.goals.milestones[sid];
+  const i = milestoneAt(list, idx, text);
+  if (i < 0) { renderGoals(); return; }
+  const done = !list[i].done;
+  commit(`マイルストーン「${text}」を${done ? '完了' : '未完了'}にする`, ['ms', sid, text].join('|'), d => {
+    const j = milestoneAt(d.goals.milestones[sid], idx, text);
+    if (j >= 0) d.goals.milestones[sid][j].done = done;
+  });
+  rerender();
 }
 
 function removeMilestone(sid, idx) {
-  if (!DATA.goals.milestones[sid]) return;
-  DATA.goals.milestones[sid].splice(idx, 1);
-  saveData(DATA);
-  renderGoals();
+  const text = (shownMilestones[sid] || [])[idx];
+  if (milestoneAt(DATA.goals.milestones[sid], idx, text) < 0) { renderGoals(); return; }
+  commit(`マイルストーン「${text}」の削除`, ['ms', sid, text].join('|'), d => {
+    const j = milestoneAt(d.goals.milestones[sid], idx, text);
+    if (j >= 0) d.goals.milestones[sid].splice(j, 1);
+  });
+  rerender();
 }
 
 function addMilestone(sid) {
   const input = document.getElementById('ms-input-' + sid);
   const text = input.value.trim();
   if (!text) return;
-  if (!DATA.goals.milestones[sid]) DATA.goals.milestones[sid] = [];
-  DATA.goals.milestones[sid].push({ text, done: false });
-  input.value = '';
-  saveData(DATA);
-  renderGoals();
+  commit(`マイルストーン「${text}」の追加`, ['ms-add', sid, text].join('|'), d => {
+    (d.goals.milestones[sid] = d.goals.milestones[sid] || []).push({ text, done: false });
+  }, () => {
+    const el = document.getElementById('ms-input-' + sid);
+    if (el && el.value.trim() === text) el.value = '';
+  });
+  rerender();
 }
 
 function saveGoals() {
-  DATA.goals.restDay = document.getElementById('goals-rest-day').value;
-  saveData(DATA);
+  const sel = document.getElementById('goals-rest-day');
+  const value = sel.value;
+  if (!commit('休みの曜日の変更', 'restDay', d => { d.goals.restDay = value; })) sel.value = DATA.goals.restDay || '';
 }
 
 // ══════════════════════════════════════════════
@@ -1308,13 +1477,25 @@ function renderSettings() {
 }
 
 function updateSubject(sid, field, val) {
-  const s = DATA.subjects.find(x => x.id === sid);
-  if (s) { s[field] = val; saveData(DATA); toast('更新しました'); }
+  if (!subjectById(sid)) return;
+  const label = field === 'name' ? `科目名を「${val}」にする` : `${subjectName(sid)}の色の変更`;
+  const ok = commit(label, ['subject', sid, field].join('|'), d => {
+    const s = d.subjects.find(x => x.id === sid);
+    if (s) s[field] = val;
+  });
+  if (ok) toast('更新しました'); else { hideToast(); renderSettings(); }
 }
 
 function toggleArchive(sid) {
-  const s = DATA.subjects.find(x => x.id === sid);
-  if (s) { s.archived = !s.archived; saveData(DATA); renderSettings(); toast(s.archived ? 'アーカイブしました' : '復元しました'); }
+  const s = subjectById(sid);
+  if (!s) return;
+  const archived = !s.archived;
+  const ok = commit(`${s.name}を${archived ? 'アーカイブする' : '復元する'}`, 'archive|' + sid, d => {
+    const t = d.subjects.find(x => x.id === sid);
+    if (t) t.archived = archived;
+  });
+  renderSettings();
+  if (ok) toast(archived ? 'アーカイブしました' : '復元しました'); else hideToast();
 }
 
 // 記録のある科目は消さない(アーカイブで隠す)
@@ -1322,20 +1503,26 @@ function removeSubject(sid) {
   const s = subjectById(sid);
   if (!s || DATA.logs.some(l => l.subjectId === sid)) return;
   if (!confirm(`「${s.name}」を削除します。目標とマイルストーンも消えます。よろしいですか。`)) return;
-  DATA.subjects = DATA.subjects.filter(x => x.id !== sid);
-  delete DATA.goals.weekly[sid];
-  delete DATA.goals.milestones[sid];
-  saveData(DATA);
+  let removed = false;
+  const ok = commit(`科目「${s.name}」の削除`, 'remove|' + sid, d => {
+    removed = !d.logs.some(l => l.subjectId === sid);
+    if (!removed) return;
+    d.subjects = d.subjects.filter(x => x.id !== sid);
+    delete d.goals.weekly[sid];
+    delete d.goals.milestones[sid];
+  });
   renderSettings();
-  toast('削除しました');
+  if (ok) toast(removed ? '削除しました' : '記録があるため削除しませんでした'); else hideToast();
 }
 
 function addSubject() {
   const id = 's' + Date.now();
-  DATA.subjects.push({ id, name: '新しい科目', color: '#6b7280', archived: false });
-  DATA.goals.weekly[id] = 0;
-  DATA.goals.milestones[id] = [];
-  saveData(DATA);
+  if (repeated('add-subject')) return;
+  commit('科目の追加', 'add-subject', d => {
+    d.subjects.push({ id, name: '新しい科目', color: '#6b7280', archived: false });
+    d.goals.weekly[id] = 0;
+    d.goals.milestones[id] = [];
+  });
   renderSettings();
 }
 
@@ -1349,9 +1536,12 @@ function downloadText(text, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// 書き出しには、保存できていない変更も含める
 function exportData() {
-  downloadText(JSON.stringify(DATA, null, 2), 'studyboard_export_' + today() + '.json');
-  toast('エクスポートしました');
+  const copy = JSON.parse(JSON.stringify(DATA));
+  unsaved.forEach(u => u.apply(copy));
+  downloadText(JSON.stringify(copy, null, 2), 'studyboard_export_' + today() + '.json');
+  toast('書き出しました');
 }
 
 function importData(e) {
@@ -1363,14 +1553,18 @@ function importData(e) {
     input.value = '';
     let res = null;
     try { res = normalize(JSON.parse(ev.target.result)); } catch(err) {}
-    if (!res) { toast('StudyBoardで書き出したJSONではありません'); return; }
+    if (!res) { toast('StudyBoardで書き出した控えではありません'); return; }
     const skipped = res.dropped ? '読めない項目は取り込みません。' : '';
     if (!confirm(`いまの記録(${DATA.logs.length}件)を、ファイルの内容(${res.data.logs.length}件)に置き換えます。${skipped}よろしいですか。`)) return;
-    DATA = res.data;
-    saveData(DATA);
-    toast('インポートしました');
+    const text = JSON.stringify(res.data);
+    const ok = commit(`ファイル「${file.name}」の読み込み(${res.data.logs.length}件)`, 'import', d => {
+      Object.keys(d).forEach(k => delete d[k]);
+      Object.assign(d, JSON.parse(text));
+    });
     go('dashboard');
+    if (ok) toast('読み込みました'); else hideToast();
   };
+  reader.onerror = () => toast('ファイルを読めませんでした');
   reader.readAsText(file);
 }
 
@@ -1378,7 +1572,7 @@ function confirmReset() {
   const mbg = document.getElementById('modal-bg');
   document.getElementById('modal').innerHTML = `
     <h3>全データリセット</h3>
-    <p style="font-size:.9rem;margin-bottom:14px">すべての学習記録・目標・設定が削除されます。この操作は取り消せません。残したいときは、先にJSONエクスポートをしてください。</p>
+    <p style="font-size:.9rem;margin-bottom:14px">すべての学習記録・目標・設定が削除されます。この操作は取り消せません。残したいときは、先に控えを書き出してください。</p>
     <div class="btn-row">
       <button class="btn" onclick="document.getElementById('modal-bg').classList.remove('open')">キャンセル</button>
       <button class="btn btn-danger" onclick="resetAll()">リセットする</button>
@@ -1388,13 +1582,18 @@ function confirmReset() {
 }
 
 function resetAll() {
-  localStorage.removeItem(LS_KEY);
-  storageKeys().filter(k => k.startsWith(LS_KEY + '_')).forEach(k => localStorage.removeItem(k));
-  sampleUndo = null;
-  SAVE_BLOCKED = false;
-  DATA = emptyData();
-  saveData(DATA);
   document.getElementById('modal-bg').classList.remove('open');
+  try {
+    localStorage.removeItem(LS_KEY);
+    storageKeys().filter(k => k.startsWith(LS_KEY + '_')).forEach(k => localStorage.removeItem(k));
+  } catch(e) { toast('消せませんでした。ブラウザの設定を確かめてください'); return; }
+  sampleUndo = null;
+  noticeClosed = false;
+  SAVE_BLOCKED = false;
+  unsaved = [];
+  DATA = emptyData();
+  try { localStorage.setItem(LS_KEY, JSON.stringify(DATA)); } catch(e) {} // 消すことはできているので、書けなくても空のまま
+  renderUnsaved();
   toast('リセットしました');
   go('dashboard');
 }
@@ -1412,12 +1611,28 @@ const renders = {
 
 // Init
 renderDashboard();
+renderUnsaved();
+// 別のタブで保存されたら読み直す。戻る操作で画面が復元されたときも同じ
+function reload() {
+  try { DATA = loadData(); } catch(e) { return; }
+  rerender();
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', e => { if (e.key === null || e.key === LS_KEY) reload(); });
+  window.addEventListener('pageshow', e => { if (e.persisted) reload(); });
+  window.addEventListener('beforeunload', e => { if (unsaved.length) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    document.getElementById('modal-bg').classList.remove('open');
+    closeSidebar();
+  });
+}
 // 開いたまま日付が変わったら描き直す(戻ってきたときと、表示中は1分ごと)
 let shownDay = today();
 function checkDay() {
   if (document.hidden || shownDay === today()) return;
   shownDay = today();
-  renders[document.querySelector('.sidebar-nav button.active').dataset.page]();
+  rerender();
 }
 document.addEventListener('visibilitychange', checkDay);
 setInterval(checkDay, 60000);
