@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>StudyBoard — 学習進捗ダッシュボード | BRIDGE</title>
 <meta name="description" content="複数科目を並行学習する社会人のための。ストリーク・ヒートマップ・バランス分析。BRIDGEのプロダクト05。">
 
@@ -363,6 +363,18 @@ textarea { resize: vertical; min-height: 60px; }
   pointer-events: none;
 }
 .toast.show { opacity: 1; }
+.quick-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 14px; }
+.quick-row button, .note-row button, .toast button, .modal .btn, .btn { min-height: 44px; }
+.quick-row button { padding: 8px 16px; min-width: 44px; border: 2px solid var(--border); border-radius: 2px; background: var(--card); font: inherit; font-size: .9rem; color: var(--text); cursor: pointer; }
+.quick-row button[aria-pressed="true"] { border-color: var(--sumi); font-weight: 700; }
+.quick-label { font-size: .8rem; color: var(--dim); }
+.note-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: .85rem; }
+.toast button { margin-left: 14px; background: none; border: none; color: #fff; text-decoration: underline; font: inherit; cursor: pointer; }
+.toast.show.undo { pointer-events: auto; }
+.log-item .actions button, .milestone-item button { min-width: 44px; min-height: 44px; }
+.log-subject-btns button, .dur-btns button, .sidebar-nav button { min-height: 44px; }
+.subject-card:focus-visible, button:focus-visible { outline: 2px solid var(--ai); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
 </style>
 </head>
 <body>
@@ -399,7 +411,6 @@ textarea { resize: vertical; min-height: 60px; }
       設定
     </button>
   </nav>
-  <div class="sidebar-user">h.w19961013@gmail.com</div>
 </aside>
 
 <!-- Main Content -->
@@ -408,6 +419,14 @@ textarea { resize: vertical; min-height: 60px; }
 <!-- ═══ Dashboard ═══ -->
 <div class="screen active" id="screen-dashboard">
   <h1>ダッシュボード</h1>
+  <div id="dash-notes"></div>
+  <div class="card">
+    <h3>今日の分を記録</h3>
+    <div class="quick-label">科目</div>
+    <div class="quick-row" id="quick-subjects" role="group" aria-label="科目"></div>
+    <div class="quick-label">時間を押すと、そのまま記録します</div>
+    <div class="quick-row" id="quick-durations" role="group" aria-label="時間を選んで記録"></div>
+  </div>
   <div class="stat-grid" id="dash-stats"></div>
   <h2>科目別サマリー</h2>
   <div class="subject-grid" id="dash-subjects"></div>
@@ -504,7 +523,7 @@ textarea { resize: vertical; min-height: 60px; }
 </div><!-- /main -->
 
 <!-- Toast -->
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <!-- Modal -->
 <div class="modal-bg" id="modal-bg">
@@ -516,7 +535,6 @@ textarea { resize: vertical; min-height: 60px; }
 // DATA LAYER
 // ══════════════════════════════════════════════
 const LS_KEY = 'studyboard_data';
-const TODAY_STR = '2026-04-15';
 
 function defaultSubjects() {
   return [
@@ -527,87 +545,14 @@ function defaultSubjects() {
   ];
 }
 
-function defaultGoals() {
-  return {
-    weekly: { s1: 5, s2: 3, s3: 2, s4: 2 },
-    milestones: {
-      s1: [
-        { text: '4月: ICD第9-12章完了', done: false },
-        { text: '5月: 模擬試験80点以上', done: false },
-      ],
-      s2: [
-        { text: 'TOEIC 700点突破', done: false },
-        { text: 'ビジネスメール定型文暗記', done: true },
-      ],
-      s3: [
-        { text: 'FP3級テキスト通読完了', done: false },
-      ],
-      s4: [
-        { text: '証券口座開設', done: true },
-        { text: 'ポートフォリオ初期構築', done: false },
-      ],
-    },
-    restDay: '0',
-  };
-}
-
-function generateDummyLogs() {
-  const logs = [];
-  let id = 1;
-  const memos = {
-    s1: ['第8章 法令問題20問','ICD-10コーディング演習','模擬試験50問','第9章 医療統計の基礎','分類法の復習30問','第10章 DPC制度まとめ','ICD-10 第5章 精神疾患コーディング','過去問 第15回 午前','第11章 診療報酬制度','コーディング演習 腫瘍分類'],
-    s2: ['TOEIC Part5 文法30問','ビジネス英語メール練習','リスニング Part3-4','単語帳 金融英語50語','TOEIC Part7 長文読解','オンライン英会話25分','英語ニュース記事精読','Part6 穴埋め問題20問'],
-    s3: ['FP3級テキスト第4章','金融商品の種類整理','FP3級 リスク管理の章','金利と債券の基礎','FP3級テキスト第5章 不動産','為替レートの基本'],
-    s4: ['米国ETF比較調査','ポートフォリオ見直し','決算書の読み方','インデックス投資の基礎','S&P500 vs 全世界株式比較','配当利回り計算練習','NISA枠の使い方検討'],
-  };
-  // Generate 30 days: 2026-03-17 to 2026-04-15
-  const start = new Date(2026, 2, 17);
-  const end = new Date(2026, 3, 15);
-  const rand = (a,b) => Math.floor(Math.random()*((b-a+1)))+a;
-  // Use seeded pattern for reproducibility feel
-  const patterns = [
-    // date offset -> which subjects + approx minutes
-  ];
-  for (let d = new Date(start); d <= end; d.setDate(d.getDate()+1)) {
-    const ds = fmt(d);
-    const dow = d.getDay(); // 0=Sun
-    // Rest days: some Sundays, a few scattered
-    const dayIdx = Math.round((d - start) / 86400000);
-    // Sundays mostly rest
-    if (dow === 0 && dayIdx % 7 !== 21 && dayIdx !== 28) continue;
-    // ~2 random skip days
-    if (dayIdx === 5 || dayIdx === 12 || dayIdx === 19) continue;
-
-    // 診療情報管理士: weekday mornings, 40-80 min
-    if (dow >= 1 && dow <= 5 && (dayIdx % 3 !== 2 || dow <= 3)) {
-      logs.push({ id: id++, date: ds, subjectId: 's1', minutes: [30,45,45,60,60,75,90][dayIdx % 7], memo: memos.s1[dayIdx % memos.s1.length] });
-    }
-    // 英語: scattered, 20-45 min
-    if ((dayIdx + 1) % 3 === 0 || dow === 2 || dow === 4) {
-      logs.push({ id: id++, date: ds, subjectId: 's2', minutes: [15,20,25,30,30,40,45][dayIdx % 7], memo: memos.s2[dayIdx % memos.s2.length] });
-    }
-    // 金融: weekends + occasional weekday
-    if (dow === 6 || (dow === 3 && dayIdx % 5 === 0)) {
-      logs.push({ id: id++, date: ds, subjectId: 's3', minutes: [30,40,45,50,60][dayIdx % 5], memo: memos.s3[dayIdx % memos.s3.length] });
-    }
-    // 投資: evenings, ~2x/week
-    if (dow === 1 || dow === 4 || (dow === 6 && dayIdx % 4 === 0)) {
-      logs.push({ id: id++, date: ds, subjectId: 's4', minutes: [20,25,30,35,40,45][dayIdx % 6], memo: memos.s4[dayIdx % memos.s4.length] });
-    }
-  }
-  // Ensure streak: last 5 days (Apr 11-15) all have entries (some may already)
-  const streakDates = ['2026-04-11','2026-04-12','2026-04-13','2026-04-14','2026-04-15'];
-  for (const sd of streakDates) {
-    if (!logs.some(l => l.date === sd)) {
-      logs.push({ id: id++, date: sd, subjectId: ['s1','s2','s1','s2','s1'][streakDates.indexOf(sd)], minutes: 30, memo: memos.s1[0] });
-    }
-  }
-  // Make sure Apr 10 has no entry (to stop streak at 5)
-  const apr10 = logs.filter(l => l.date === '2026-04-10');
-  // Actually ensure a gap before streak
-  // Remove any entries on Apr 10
-  return logs.filter(l => l.date !== '2026-04-10');
-}
+// 以前の版は、初回に架空の記録(2026-03-17〜04-15)を入れていた。本人が消せるように見分ける
+const SAMPLE_MEMOS = [
+  '第8章 法令問題20問','ICD-10コーディング演習','模擬試験50問','第9章 医療統計の基礎','分類法の復習30問','第10章 DPC制度まとめ','ICD-10 第5章 精神疾患コーディング','過去問 第15回 午前','第11章 診療報酬制度','コーディング演習 腫瘍分類','DPC関連問題15問',
+  'TOEIC Part5 文法30問','ビジネス英語メール練習','リスニング Part3-4','単語帳 金融英語50語','TOEIC Part7 長文読解','オンライン英会話25分','英語ニュース記事精読','Part6 穴埋め問題20問',
+  'FP3級テキスト第4章','金融商品の種類整理','FP3級 リスク管理の章','金利と債券の基礎','FP3級テキスト第5章 不動産','為替レートの基本',
+  '米国ETF比較調査','ポートフォリオ見直し','決算書の読み方','インデックス投資の基礎','S&P500 vs 全世界株式比較','配当利回り計算練習','NISA枠の使い方検討'
+];
+const isSampleLog = l => l.date >= '2026-03-17' && l.date <= '2026-04-15' && SAMPLE_MEMOS.includes(l.memo);
 
 function fmt(d) {
   const y = d.getFullYear();
@@ -616,25 +561,78 @@ function fmt(d) {
   return `${y}-${m}-${dd}`;
 }
 
+function emptyData() {
+  return { subjects: defaultSubjects(), logs: [], goals: { weekly: { s1: 5, s2: 3, s3: 2, s4: 2 }, milestones: {}, restDay: '0' } };
+}
+
+// 保存データと読み込んだJSONを、画面で使える形にする。形が違えば null。落とした項目があれば dropped を立てる
+function normalize(raw) {
+  const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const ID = /^[\w-]+$/;
+  if (!isObj(raw) || !Array.isArray(raw.subjects) || !Array.isArray(raw.logs)) return null;
+  let dropped = false;
+  const keep = (list, ok) => list.filter(x => ok(x) || !(dropped = true));
+  const subjects = keep(raw.subjects, x => isObj(x) && ID.test(x.id)).map(x => Object.assign({}, x, {
+    name: String(x.name == null ? '' : x.name),
+    color: /^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#6b7280',
+    archived: !!x.archived
+  }));
+  const logs = keep(raw.logs, x => isObj(x) && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && Number(x.minutes) > 0).map((x, i) => Object.assign({}, x, {
+    id: Number.isFinite(x.id) ? x.id : Date.now() + i,
+    minutes: Number(x.minutes),
+    memo: String(x.memo == null ? '' : x.memo)
+  }));
+  const g = isObj(raw.goals) ? raw.goals : {};
+  const weekly = {}, milestones = {};
+  for (const [k, v] of Object.entries(isObj(g.weekly) ? g.weekly : {})) weekly[k] = Number(v) || 0;
+  for (const [k, v] of Object.entries(isObj(g.milestones) ? g.milestones : {})) {
+    if (Array.isArray(v)) milestones[k] = keep(v, isObj).map(m => ({ text: String(m.text == null ? '' : m.text), done: !!m.done }));
+    else dropped = true;
+  }
+  const data = Object.assign({}, raw, { subjects, logs, goals: Object.assign({}, g, { weekly, milestones, restDay: g.restDay == null ? '' : String(g.restDay) }) });
+  return { data, dropped };
+}
+
+// 連続日数。今日まだ記録がなくても昨日までは保ち、休みの曜日は飛ばす
+function calcStreak(logs, todayStr, restDay) {
+  const days = new Set(logs.map(l => l.date));
+  const p = todayStr.split('-');
+  const d = new Date(+p[0], +p[1]-1, +p[2]);
+  if (!days.has(todayStr)) d.setDate(d.getDate() - 1);
+  let n = 0;
+  for (let i = 0; i < 4000; i++) {
+    if (days.has(fmt(d))) n++;
+    else if (String(d.getDay()) !== restDay) break;
+    d.setDate(d.getDate() - 1);
+  }
+  return n;
+}
+
+let SAVE_BLOCKED = false;
+
 function loadData() {
   const raw = localStorage.getItem(LS_KEY);
-  if (raw) {
-    try { return JSON.parse(raw); } catch(e) {}
+  if (!raw) return emptyData();
+  let res = null;
+  try { res = normalize(JSON.parse(raw)); } catch(e) {}
+  if (!res || res.dropped) {
+    // 読めない部分があるときは、元の文字列を別の鍵に残してから使う。残せないときは上書きしない
+    try {
+      if (!localStorage.getItem(LS_KEY + '_broken')) localStorage.setItem(LS_KEY + '_broken', raw);
+    } catch(e) { SAVE_BLOCKED = true; }
   }
-  const data = {
-    subjects: defaultSubjects(),
-    logs: generateDummyLogs(),
-    goals: defaultGoals(),
-  };
-  saveData(data);
-  return data;
+  return res ? res.data : emptyData();
 }
 
 function saveData(data) {
-  localStorage.setItem(LS_KEY, JSON.stringify(data));
+  if (SAVE_BLOCKED) return;
+  try { localStorage.setItem(LS_KEY, JSON.stringify(data)); }
+  catch(e) { toast('保存できませんでした。端末の空き容量を確かめてください'); }
 }
 
 let DATA = loadData();
+
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 function activeSubjects() {
   return DATA.subjects.filter(s => !s.archived);
@@ -651,7 +649,7 @@ function nextId() {
 // ══════════════════════════════════════════════
 // DATE HELPERS
 // ══════════════════════════════════════════════
-function today() { return TODAY_STR; }
+function today() { return fmt(new Date()); }
 function parseDate(s) { const p = s.split('-'); return new Date(+p[0], +p[1]-1, +p[2]); }
 function daysBetween(a, b) { return Math.round((parseDate(b) - parseDate(a)) / 86400000); }
 
@@ -702,6 +700,7 @@ function go(page) {
     b.classList.toggle('active', b.dataset.page === page);
   });
   closeSidebar();
+  if (page === 'log') document.getElementById('log-date').value = today();
   renders[page]();
 }
 
@@ -714,11 +713,21 @@ function closeSidebar() {
   document.querySelector('.overlay').classList.remove('open');
 }
 
-function toast(msg) {
+let toastTimer = null;
+function toast(msg, undo) {
   const t = document.getElementById('toast');
   t.textContent = msg;
+  if (undo) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = '取り消す';
+    b.onclick = () => { t.classList.remove('show', 'undo'); undo(); };
+    t.appendChild(b);
+  }
   t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 2200);
+  t.classList.toggle('undo', !!undo);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show', 'undo'), undo ? 6000 : 2200);
 }
 
 // ══════════════════════════════════════════════
@@ -735,22 +744,13 @@ function renderDashboard() {
   const ms = monthStart(t);
   const monthMins = logs.filter(l => l.date >= ms && l.date <= t).reduce((s,l) => s + l.minutes, 0);
 
-  // Streak
-  let streak = 0;
-  let checkDate = parseDate(t);
-  while (true) {
-    const ds = fmt(checkDate);
-    if (logs.some(l => l.date === ds)) {
-      streak++;
-      checkDate.setDate(checkDate.getDate() - 1);
-    } else break;
-  }
-
-  const streakFire = streak >= 3 ? ' \uD83D\uDD25' : '';
+  renderQuick();
+  renderNotes();
+  const streak = calcStreak(logs, t, DATA.goals.restDay);
   document.getElementById('dash-stats').innerHTML = `
     <div class="stat-card"><div class="label">今日の学習時間</div><div class="value">${formatMinutes(todayMins)}</div></div>
     <div class="stat-card"><div class="label">今週の学習時間</div><div class="value">${formatMinutes(weekMins)}</div></div>
-    <div class="stat-card"><div class="label">連続学習日数</div><div class="value streak">${streak}日${streakFire}</div></div>
+    <div class="stat-card"><div class="label">連続学習日数</div><div class="value streak">${streak}日</div></div>
     <div class="stat-card"><div class="label">月間学習時間</div><div class="value">${formatMinutes(monthMins)}</div></div>
   `;
 
@@ -774,8 +774,8 @@ function renderDashboard() {
     }
 
     cardsHtml += `
-      <div class="subject-card" onclick="go('detail');document.getElementById('detail-subject').value='${sub.id}';renderDetail()">
-        <div class="subject-header"><div class="subject-badge" style="background:${sub.color}"></div><span class="name">${sub.name}</span></div>
+      <div class="subject-card" role="button" tabindex="0" onclick="openSubject('${sub.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSubject('${sub.id}')}">
+        <div class="subject-header"><div class="subject-badge" style="background:${sub.color}"></div><span class="name">${esc(sub.name)}</span></div>
         <div class="subject-meta"><span>今週: ${formatMinutes(subWeekMins)}</span><span>最終: ${lastDate}</span></div>
         <div class="mini-bar-chart">${bars}</div>
         <div class="goal-line">目標 ${DATA.goals.weekly[sub.id]||0}h/週 → <span class="actual">実績 ${(subWeekMins/60).toFixed(1)}h</span></div>
@@ -794,7 +794,7 @@ function renderDashboard() {
     const pct = (sm.mins / totalMonth) * 100;
     conic += `${sm.sub.color} ${cumPct}% ${cumPct + pct}%,`;
     cumPct += pct;
-    legendHtml += `<div><span class="swatch" style="background:${sm.sub.color}"></span>${sm.sub.name}: ${formatMinutes(sm.mins)}（${pct.toFixed(0)}%）</div>`;
+    legendHtml += `<div><span class="swatch" style="background:${sm.sub.color}"></span>${esc(sm.sub.name)}: ${formatMinutes(sm.mins)}（${pct.toFixed(0)}%）</div>`;
     if (pct < 10 && totalMonth > 60) {
       // check last log
       const lastL = logs.filter(l => l.subjectId === sm.sub.id).sort((a,b) => b.date.localeCompare(a.date))[0];
@@ -809,10 +809,10 @@ function renderDashboard() {
     }
   }
   conic = conic.slice(0, -1);
-  document.getElementById('dash-donut').style.background = `conic-gradient(${conic})`;
+  document.getElementById('dash-donut').style.background = monthMins ? `conic-gradient(${conic})` : 'var(--kami-3)';
   document.getElementById('dash-donut').innerHTML = `<div class="donut-hole">${formatMinutes(totalMonth === 1 ? 0 : totalMonth)}<br>今月合計</div>`;
   document.getElementById('dash-donut-legend').innerHTML = legendHtml;
-  document.getElementById('dash-balance-warns').innerHTML = warns.map(w => `<div class="balance-warn">\u26A0 ${w}</div>`).join(' ');
+  document.getElementById('dash-balance-warns').innerHTML = warns.map(w => `<div class="balance-warn">${esc(w)}</div>`).join(' ');
 
   // Heatmap (last 30 days)
   renderHeatmap();
@@ -876,6 +876,56 @@ function renderHeatmap() {
   document.getElementById('dash-heatmap').innerHTML = html;
 }
 
+function openSubject(sid) {
+  go('detail');
+  document.getElementById('detail-subject').value = sid;
+  renderDetail();
+}
+
+// 2タップ以内の記録。科目は直前に記録したものを選んでおく
+let quickSubject = null;
+function renderQuick() {
+  const subs = activeSubjects();
+  if (!subs.some(s => s.id === quickSubject)) {
+    const last = DATA.logs.filter(l => subs.some(s => s.id === l.subjectId)).sort((a,b) => b.date.localeCompare(a.date) || b.id - a.id)[0];
+    quickSubject = last ? last.subjectId : null;
+  }
+  document.getElementById('quick-subjects').innerHTML = subs.map(s =>
+    `<button type="button" aria-pressed="${s.id === quickSubject}" onclick="quickSubject='${s.id}';renderQuick()" style="${s.id === quickSubject ? 'border-color:' + s.color : ''}">${esc(s.name)}</button>`
+  ).join('');
+  document.getElementById('quick-durations').innerHTML = [15,30,45,60,90].map(v =>
+    `<button type="button" onclick="quickSave(${v})">${formatMinutes(v)}</button>`
+  ).join('');
+}
+function quickSave(mins) {
+  if (!quickSubject) { toast('科目を選んでください'); return; }
+  const id = nextId();
+  DATA.logs.push({ id, date: today(), subjectId: quickSubject, minutes: mins, memo: '' });
+  saveData(DATA);
+  renderDashboard();
+  toast(`${subjectById(quickSubject).name} ${formatMinutes(mins)}を記録しました`, () => {
+    DATA.logs = DATA.logs.filter(l => l.id !== id);
+    saveData(DATA);
+    renderDashboard();
+  });
+}
+
+function renderNotes() {
+  const sample = DATA.logs.filter(isSampleLog).length;
+  let broken = null;
+  try { broken = localStorage.getItem(LS_KEY + '_broken'); } catch(e) {}
+  let html = '';
+  if (sample) html += `<div class="card note-row"><span>最初から入っていた架空のサンプル記録が${sample}件残っています。</span><button type="button" class="btn" onclick="removeSamples()">サンプルを消す</button></div>`;
+  if (broken) html += `<div class="card note-row"><span>保存データの一部を読めませんでした。元のデータは残しています。</span><button type="button" class="btn" onclick="downloadText(localStorage.getItem(LS_KEY + '_broken'), 'studyboard_original.json')">元のデータを書き出す</button></div>`;
+  document.getElementById('dash-notes').innerHTML = html;
+}
+function removeSamples() {
+  if (!confirm('サンプルの記録を消します。自分で書いた記録は残ります。よろしいですか。')) return;
+  DATA.logs = DATA.logs.filter(l => !isSampleLog(l));
+  saveData(DATA);
+  renderDashboard();
+}
+
 // ══════════════════════════════════════════════
 // LOG ENTRY
 // ══════════════════════════════════════════════
@@ -883,12 +933,13 @@ let selectedSubject = null;
 let selectedDuration = null;
 
 function renderLog() {
-  document.getElementById('log-date').value = today();
+  const dateEl = document.getElementById('log-date');
+  if (!dateEl.value) dateEl.value = today();
 
   // Subject buttons
   const subs = activeSubjects();
   document.getElementById('log-subjects').innerHTML = subs.map(s =>
-    `<button data-sid="${s.id}" onclick="selectSubject('${s.id}')" style="border-color:${selectedSubject===s.id?s.color:'var(--border)'};background:${selectedSubject===s.id?s.color:'var(--card)'};color:${selectedSubject===s.id?'#fff':'var(--text)'}">${s.name}</button>`
+    `<button data-sid="${s.id}" onclick="selectSubject('${s.id}')" style="border-color:${selectedSubject===s.id?s.color:'var(--border)'};background:${selectedSubject===s.id?s.color:'var(--card)'};color:${selectedSubject===s.id?'#fff':'var(--text)'}">${esc(s.name)}</button>`
   ).join('');
 
   // Duration buttons
@@ -926,16 +977,16 @@ function renderLogList(elId, logs) {
     return `<div class="log-item">
       <div class="dot" style="background:${sub?sub.color:'#ccc'}"></div>
       <div class="info">
-        <div class="top">${sub?sub.name:'?'} - ${formatMinutes(l.minutes)} <span style="color:var(--dim);font-weight:400;font-size:.78rem">${l.date}</span></div>
-        <div class="memo">${l.memo||''}</div>
+        <div class="top">${sub?esc(sub.name):'?'} - ${formatMinutes(l.minutes)} <span style="color:var(--dim);font-weight:400;font-size:.78rem">${l.date}</span></div>
+        <div class="memo">${esc(l.memo)}</div>
       </div>
-      <div class="actions"><button onclick="deleteLog(${l.id})">&#10005;</button></div>
+      <div class="actions"><button type="button" aria-label="この記録を削除" onclick="deleteLog(${l.id})">&#10005;</button></div>
     </div>`;
   }).join('');
 }
 
 function saveLog() {
-  const date = document.getElementById('log-date').value;
+  const date = document.getElementById('log-date').value || today();
   const custom = parseInt(document.getElementById('log-custom-min').value);
   const mins = custom > 0 ? custom : selectedDuration;
   const memo = document.getElementById('log-memo').value.trim();
@@ -948,11 +999,12 @@ function saveLog() {
   document.getElementById('log-memo').value = '';
   document.getElementById('log-custom-min').value = '';
   selectedDuration = null;
-  toast('記録しました！');
+  toast('記録しました');
   renderLog();
 }
 
 function deleteLog(id) {
+  if (!confirm('この記録を削除します。よろしいですか。')) return;
   DATA.logs = DATA.logs.filter(l => l.id !== id);
   saveData(DATA);
   toast('削除しました');
@@ -965,9 +1017,9 @@ function deleteLog(id) {
 function renderDetail() {
   const sel = document.getElementById('detail-subject');
   const subs = activeSubjects();
-  if (!sel.options.length || sel.options.length !== subs.length) {
-    sel.innerHTML = subs.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
-  }
+  const chosen = sel.value;
+  sel.innerHTML = subs.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  if (subs.some(s => s.id === chosen)) sel.value = chosen;
   const sid = sel.value;
   const sub = subjectById(sid);
   if (!sub) return;
@@ -1011,11 +1063,11 @@ function renderDetail() {
   const recent = [...logs].sort((a,b) => b.date.localeCompare(a.date)).slice(0, 15);
   let recentHtml = recent.map(l => `<div class="log-item">
     <div class="dot" style="background:${sub.color}"></div>
-    <div class="info"><div class="top">${formatMinutes(l.minutes)} <span style="color:var(--dim);font-weight:400;font-size:.78rem">${l.date}</span></div><div class="memo">${l.memo||''}</div></div>
+    <div class="info"><div class="top">${formatMinutes(l.minutes)} <span style="color:var(--dim);font-weight:400;font-size:.78rem">${l.date}</span></div><div class="memo">${esc(l.memo)}</div></div>
   </div>`).join('');
 
   document.getElementById('detail-content').innerHTML = `
-    <h2 style="color:${sub.color}">${sub.name} - 週別トレンド（8週間）</h2>
+    <h2 style="color:${sub.color}">${esc(sub.name)} - 週別トレンド（8週間）</h2>
     <div class="card">${trendHtml}</div>
     <div class="detail-stats">
       <div class="detail-stat"><div class="val" style="color:${sub.color}">${totalHours}h</div><div class="lbl">累計学習時間</div></div>
@@ -1043,14 +1095,14 @@ function renderGoals() {
     let msHtml = milestones.map((m, i) => `
       <div class="milestone-item">
         <input type="checkbox" ${m.done?'checked':''} onchange="toggleMilestone('${sub.id}',${i})">
-        <span class="mtext ${m.done?'done':''}">${m.text}</span>
-        <button onclick="removeMilestone('${sub.id}',${i})">&#10005;</button>
+        <span class="mtext ${m.done?'done':''}">${esc(m.text)}</span>
+        <button type="button" aria-label="このマイルストーンを削除" onclick="removeMilestone('${sub.id}',${i})">&#10005;</button>
       </div>
     `).join('');
 
     html += `
       <div class="goal-subject">
-        <div class="gh"><div class="subject-badge" style="background:${sub.color}"></div><h3>${sub.name}</h3></div>
+        <div class="gh"><div class="subject-badge" style="background:${sub.color}"></div><h3>${esc(sub.name)}</h3></div>
         <div class="goal-input-row">
           <label>週間目標（時間）</label>
           <input type="number" value="${weeklyTarget}" min="0" max="40" step="0.5" onchange="setWeeklyGoal('${sub.id}',this.value)">
@@ -1115,9 +1167,10 @@ function renderSettings() {
   const subs = DATA.subjects;
   document.getElementById('settings-subjects').innerHTML = subs.map(s => `
     <div class="subject-mgmt-item">
-      <input type="color" value="${s.color}" onchange="updateSubject('${s.id}','color',this.value)">
-      <input type="text" value="${s.name}" onchange="updateSubject('${s.id}','name',this.value)">
+      <input type="color" aria-label="色" value="${s.color}" onchange="updateSubject('${s.id}','color',this.value)">
+      <input type="text" aria-label="科目名" value="${esc(s.name)}" onchange="updateSubject('${s.id}','name',this.value)">
       <button class="btn" onclick="toggleArchive('${s.id}')">${s.archived ? '復元' : 'アーカイブ'}</button>
+      ${DATA.logs.some(l => l.subjectId === s.id) ? '' : `<button class="btn" onclick="removeSubject('${s.id}')">削除</button>`}
     </div>
   `).join('');
 }
@@ -1132,6 +1185,19 @@ function toggleArchive(sid) {
   if (s) { s.archived = !s.archived; saveData(DATA); renderSettings(); toast(s.archived ? 'アーカイブしました' : '復元しました'); }
 }
 
+// 記録のある科目は消さない(アーカイブで隠す)
+function removeSubject(sid) {
+  const s = subjectById(sid);
+  if (!s || DATA.logs.some(l => l.subjectId === sid)) return;
+  if (!confirm(`「${s.name}」を削除します。目標とマイルストーンも消えます。よろしいですか。`)) return;
+  DATA.subjects = DATA.subjects.filter(x => x.id !== sid);
+  delete DATA.goals.weekly[sid];
+  delete DATA.goals.milestones[sid];
+  saveData(DATA);
+  renderSettings();
+  toast('削除しました');
+}
+
 function addSubject() {
   const id = 's' + Date.now();
   DATA.subjects.push({ id, name: '新しい科目', color: '#6b7280', archived: false });
@@ -1141,33 +1207,37 @@ function addSubject() {
   renderSettings();
 }
 
-function exportData() {
-  const blob = new Blob([JSON.stringify(DATA, null, 2)], { type: 'application/json' });
+function downloadText(text, name) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'studyboard_export_' + today() + '.json';
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = name;
+  document.body.appendChild(a);
   a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function exportData() {
+  downloadText(JSON.stringify(DATA, null, 2), 'studyboard_export_' + today() + '.json');
   toast('エクスポートしました');
 }
 
 function importData(e) {
-  const file = e.target.files[0];
+  const input = e.target;
+  const file = input.files[0];
   if (!file) return;
   const reader = new FileReader();
   reader.onload = function(ev) {
-    try {
-      const imported = JSON.parse(ev.target.result);
-      if (imported.subjects && imported.logs) {
-        DATA = imported;
-        saveData(DATA);
-        toast('インポートしました');
-        go('dashboard');
-      } else {
-        toast('無効なデータ形式です');
-      }
-    } catch(err) {
-      toast('読み込みエラー');
-    }
+    input.value = '';
+    let res = null;
+    try { res = normalize(JSON.parse(ev.target.result)); } catch(err) {}
+    if (!res) { toast('StudyBoardで書き出したJSONではありません'); return; }
+    const skipped = res.dropped ? '読めない項目は取り込みません。' : '';
+    if (!confirm(`いまの記録(${DATA.logs.length}件)を、ファイルの内容(${res.data.logs.length}件)に置き換えます。${skipped}よろしいですか。`)) return;
+    DATA = res.data;
+    saveData(DATA);
+    toast('インポートしました');
+    go('dashboard');
   };
   reader.readAsText(file);
 }
@@ -1176,7 +1246,7 @@ function confirmReset() {
   const mbg = document.getElementById('modal-bg');
   document.getElementById('modal').innerHTML = `
     <h3>全データリセット</h3>
-    <p style="font-size:.9rem;margin-bottom:14px">すべての学習記録・目標・設定が削除されます。この操作は取り消せません。</p>
+    <p style="font-size:.9rem;margin-bottom:14px">すべての学習記録・目標・設定が削除されます。この操作は取り消せません。残したいときは、先にJSONエクスポートをしてください。</p>
     <div class="btn-row">
       <button class="btn" onclick="document.getElementById('modal-bg').classList.remove('open')">キャンセル</button>
       <button class="btn btn-danger" onclick="resetAll()">リセットする</button>
@@ -1187,7 +1257,10 @@ function confirmReset() {
 
 function resetAll() {
   localStorage.removeItem(LS_KEY);
-  DATA = loadData();
+  localStorage.removeItem(LS_KEY + '_broken');
+  SAVE_BLOCKED = false;
+  DATA = emptyData();
+  saveData(DATA);
   document.getElementById('modal-bg').classList.remove('open');
   toast('リセットしました');
   go('dashboard');
@@ -1206,6 +1279,14 @@ const renders = {
 
 // Init
 renderDashboard();
+// 開いたまま日付が変わったら、戻ってきたときに描き直す
+let shownDay = today();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || shownDay === today()) return;
+  shownDay = today();
+  const page = document.querySelector('.sidebar-nav button.active').dataset.page;
+  go(page);
+});
 </script>
 </body>
 </html>
