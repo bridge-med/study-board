@@ -12,7 +12,10 @@ const FIX_WRITE = () => { Storage.prototype.setItem = window.__real; };
 
 let browser;
 async function open(ctx, init) {
-  ctx = ctx || await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Tokyo', acceptDownloads: true });
+  if (!ctx) {
+    ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Tokyo', acceptDownloads: true });
+    await ctx.clock.install({ time: new Date('2026-12-22T12:00:00+09:00') }); // 実行する日で結果が変わらないようにする
+  }
   const page = await ctx.newPage();
   page.on('dialog', d => d.accept());
   const errors = [];

@@ -123,7 +123,7 @@ const EXTRA = {
     const out = await exported(page);
     for (const d of [await stored(page), out]) assert.deepEqual(d.logs.map(l => l.minutes).sort((a, b) => a - b), [10, 30, 45, 60]);
   },
-  'フォームで失敗 → メモを直して保存できたら、古い分は残らない': async () => {
+  'フォームで失敗 → 書き直して保存しても、窓を出さず、捨てるのは帯のボタンだけ': async () => {
     const { page } = await open();
     await seed(page);
     await go_(page, 'log');
@@ -132,17 +132,19 @@ const EXTRA = {
     await page.fill('#log-memo', '直す前');
     await page.evaluate(BREAK);
     await page.click('.save-btn');
-    assert.match(await page.textContent('#unsaved'), /直す前/);
     await page.evaluate(FIX);
     await page.clock.runFor(1000);
     await page.fill('#log-memo', '直した後');
-    page.removeAllListeners('dialog');
-    page.on('dialog', d => d.dismiss()); // 書き直しなので取りやめる
+    const messages = [];
+    page.on('dialog', d => messages.push(d.message()));
     await page.click('.save-btn');
+    assert.deepEqual(messages, []);
+    assert.match(await page.textContent('#unsaved'), /直す前/);
+    await page.click('#unsaved >> text=この分は取りやめる');
     assert.equal(await page.locator('#unsaved').isVisible(), false);
-    assert.equal((await stored(page)).logs.filter(l => l.minutes === 30).length, 1);
+    assert.deepEqual((await stored(page)).logs.filter(l => l.minutes === 30).map(l => l.memo), ['直した後']);
   },
-  '同じ時間の別の学習は、確認を既定(OK)で進めると保留が残り、やり直すと2件になる': async () => {
+  '同じ時間の別の学習は、保留が残り、やり直すと2件になる': async () => {
     const { page } = await open();
     await seed(page);
     await go_(page, 'log');

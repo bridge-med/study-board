@@ -763,7 +763,7 @@ function renderUnsaved() {
     // 控えを残せず上書きを止めているときは、元の内容をここから持ち出せるようにする
     const original = SAVE_BLOCKED ? `<button type="button" class="btn" onclick="downloadText(localStorage.getItem(LS_KEY), 'studyboard_original.json')">元のデータを書き出す</button>` : '';
     el.innerHTML = unsaved.length
-      ? `<strong>保存できていません</strong><div>${why}</div><ul>${unsaved.map((u, i) => `<li>${esc(u.label)}${unsaved.length > 1 ? ` <button type="button" class="link-btn" onclick="discardOne(${i})">この分は取りやめる</button>` : ''}</li>`).join('')}</ul>
+      ? `<strong>保存できていません</strong><div>${why}</div><ul>${unsaved.map((u, i) => `<li>${esc(u.label)} <button type="button" class="link-btn" onclick="discardOne(${i})">この分は取りやめる</button></li>`).join('')}</ul>
         <div class="btn-row"><button type="button" class="btn btn-primary" onclick="retrySave()">もう一度保存する</button><button type="button" class="btn" onclick="exportData()">書き出して残す</button><button type="button" class="btn" onclick="discardUnsaved()">取りやめる</button>${original}</div>`
       : `<strong>記録を保存できません</strong><div>${why}このまま記録しても残りません。</div>${original ? `<div class="btn-row">${original}</div>` : ''}`;
   }
@@ -1288,7 +1288,7 @@ function saveLog() {
   const note = memo ? `(メモ: ${memo.length > 24 ? memo.slice(0, 24) + '…' : memo})` : '';
   const ok = commit(`${date} ${subject.name} ${formatMinutes(mins)}の記録${note}`, ['log', date, sid, mins, memo].join('|'),
     d => { addLog(d, { id: nextId(d.logs), date, subjectId: sid, minutes: mins, memo }, subject); },
-    { form: [date, sid, mins].join('|'), after: () => {
+    { after: () => {
       // 保存できたときだけ入力を空にする(そのあと書き直した内容は残す)
       const m = document.getElementById('log-memo'), c = document.getElementById('log-custom-min');
       if (m.value === rawMemo) m.value = '';
@@ -1298,15 +1298,7 @@ function saveLog() {
     } });
   renderLog();
   if (!ok) { hideToast(); return; }
-  toast('記録しました');
-  // 同じ日・科目・時間で保存できていない分があれば、書き直したものかを聞く(黙って外さない)
-  const form = [date, sid, mins].join('|');
-  const old = unsaved.filter(u => u.form === form);
-  // 既定の押し方(OK)は残すほう
-  if (old.length && !confirm(`保存できていなかった「${old.map(u => u.label).join('」「')}」が残っています。残しますか。\n\nOK: 残す(別の学習のとき)\nキャンセル: 取りやめる(いま保存した内容が、その書き直しのとき)`)) {
-    unsaved = unsaved.filter(u => u.form !== form);
-    renderUnsaved();
-  }
+  toast('記録しました'); // 保存できていない分は帯に残す。捨てるのは帯のボタンだけ
 }
 let lastSaved = 0;
 
