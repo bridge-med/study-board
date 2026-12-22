@@ -262,7 +262,8 @@ textarea { resize: vertical; min-height: 60px; }
   font-size: .85rem;
 }
 .log-item .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex-shrink: 0; }
-.log-item .info { flex: 1; }
+.log-item .info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.log-item input.log-date-edit { width: auto; min-height: 44px; margin: 4px 0; }
 .log-item .info .top { font-weight: 600; }
 .log-item .info .memo { color: var(--dim); font-size: .8rem; }
 .log-item .actions button {
@@ -545,14 +546,69 @@ function defaultSubjects() {
   ];
 }
 
-// 以前の版は、初回に架空の記録(2026-03-17〜04-15)を入れていた。本人が消せるように見分ける
-const SAMPLE_MEMOS = [
-  '第8章 法令問題20問','ICD-10コーディング演習','模擬試験50問','第9章 医療統計の基礎','分類法の復習30問','第10章 DPC制度まとめ','ICD-10 第5章 精神疾患コーディング','過去問 第15回 午前','第11章 診療報酬制度','コーディング演習 腫瘍分類','DPC関連問題15問',
-  'TOEIC Part5 文法30問','ビジネス英語メール練習','リスニング Part3-4','単語帳 金融英語50語','TOEIC Part7 長文読解','オンライン英会話25分','英語ニュース記事精読','Part6 穴埋め問題20問',
-  'FP3級テキスト第4章','金融商品の種類整理','FP3級 リスク管理の章','金利と債券の基礎','FP3級テキスト第5章 不動産','為替レートの基本',
-  '米国ETF比較調査','ポートフォリオ見直し','決算書の読み方','インデックス投資の基礎','S&P500 vs 全世界株式比較','配当利回り計算練習','NISA枠の使い方検討'
-];
-const isSampleLog = l => l.date >= '2026-03-17' && l.date <= '2026-04-15' && SAMPLE_MEMOS.includes(l.memo);
+// 以前の版は、初回に架空の記録と目標を入れていた。当時の作り方をそのまま残し、手を加えていないものだけを消せるようにする
+function sampleLogs() {
+  const logs = [];
+  let id = 1;
+  const memos = {
+    s1: ['第8章 法令問題20問','ICD-10コーディング演習','模擬試験50問','第9章 医療統計の基礎','分類法の復習30問','第10章 DPC制度まとめ','ICD-10 第5章 精神疾患コーディング','過去問 第15回 午前','第11章 診療報酬制度','コーディング演習 腫瘍分類'],
+    s2: ['TOEIC Part5 文法30問','ビジネス英語メール練習','リスニング Part3-4','単語帳 金融英語50語','TOEIC Part7 長文読解','オンライン英会話25分','英語ニュース記事精読','Part6 穴埋め問題20問'],
+    s3: ['FP3級テキスト第4章','金融商品の種類整理','FP3級 リスク管理の章','金利と債券の基礎','FP3級テキスト第5章 不動産','為替レートの基本'],
+    s4: ['米国ETF比較調査','ポートフォリオ見直し','決算書の読み方','インデックス投資の基礎','S&P500 vs 全世界株式比較','配当利回り計算練習','NISA枠の使い方検討'],
+  };
+  // Generate 30 days: 2026-03-17 to 2026-04-15
+  const start = new Date(2026, 2, 17);
+  const end = new Date(2026, 3, 15);
+  for (let d = new Date(start); d <= end; d.setDate(d.getDate()+1)) {
+    const ds = fmt(d);
+    const dow = d.getDay(); // 0=Sun
+    // Rest days: some Sundays, a few scattered
+    const dayIdx = Math.round((d - start) / 86400000);
+    // Sundays mostly rest
+    if (dow === 0 && dayIdx % 7 !== 21 && dayIdx !== 28) continue;
+    // ~2 random skip days
+    if (dayIdx === 5 || dayIdx === 12 || dayIdx === 19) continue;
+
+    // 診療情報管理士: weekday mornings, 40-80 min
+    if (dow >= 1 && dow <= 5 && (dayIdx % 3 !== 2 || dow <= 3)) {
+      logs.push({ id: id++, date: ds, subjectId: 's1', minutes: [30,45,45,60,60,75,90][dayIdx % 7], memo: memos.s1[dayIdx % memos.s1.length] });
+    }
+    // 英語: scattered, 20-45 min
+    if ((dayIdx + 1) % 3 === 0 || dow === 2 || dow === 4) {
+      logs.push({ id: id++, date: ds, subjectId: 's2', minutes: [15,20,25,30,30,40,45][dayIdx % 7], memo: memos.s2[dayIdx % memos.s2.length] });
+    }
+    // 金融: weekends + occasional weekday
+    if (dow === 6 || (dow === 3 && dayIdx % 5 === 0)) {
+      logs.push({ id: id++, date: ds, subjectId: 's3', minutes: [30,40,45,50,60][dayIdx % 5], memo: memos.s3[dayIdx % memos.s3.length] });
+    }
+    // 投資: evenings, ~2x/week
+    if (dow === 1 || dow === 4 || (dow === 6 && dayIdx % 4 === 0)) {
+      logs.push({ id: id++, date: ds, subjectId: 's4', minutes: [20,25,30,35,40,45][dayIdx % 6], memo: memos.s4[dayIdx % memos.s4.length] });
+    }
+  }
+  // Ensure streak: last 5 days (Apr 11-15) all have entries (some may already)
+  const streakDates = ['2026-04-11','2026-04-12','2026-04-13','2026-04-14','2026-04-15'];
+  for (const sd of streakDates) {
+    if (!logs.some(l => l.date === sd)) {
+      logs.push({ id: id++, date: sd, subjectId: ['s1','s2','s1','s2','s1'][streakDates.indexOf(sd)], minutes: 30, memo: memos.s1[0] });
+    }
+  }
+  return logs.filter(l => l.date !== '2026-04-10');
+}
+
+const SAMPLE_MILESTONES = {
+  s1: [{ text: '4月: ICD第9-12章完了', done: false }, { text: '5月: 模擬試験80点以上', done: false }],
+  s2: [{ text: 'TOEIC 700点突破', done: false }, { text: 'ビジネスメール定型文暗記', done: true }],
+  s3: [{ text: 'FP3級テキスト通読完了', done: false }],
+  s4: [{ text: '証券口座開設', done: true }, { text: 'ポートフォリオ初期構築', done: false }],
+};
+const logKey = l => JSON.stringify([l.id, l.date, l.subjectId, l.minutes, l.memo]);
+let sampleKeys = null;
+function isSampleLog(l) {
+  if (!sampleKeys) sampleKeys = new Set(sampleLogs().map(logKey));
+  return sampleKeys.has(logKey(l));
+}
+const isSampleMilestone = (sid, m) => (SAMPLE_MILESTONES[sid] || []).some(x => x.text === m.text && x.done === m.done);
 
 function fmt(d) {
   const y = d.getFullYear();
@@ -610,6 +666,13 @@ function calcStreak(logs, todayStr, restDay) {
 
 let SAVE_BLOCKED = false;
 
+function storageKeys() {
+  return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+}
+function brokenKeys() {
+  return storageKeys().filter(k => k.startsWith(LS_KEY + '_broken')).sort();
+}
+
 function loadData() {
   const raw = localStorage.getItem(LS_KEY);
   if (!raw) return emptyData();
@@ -618,7 +681,7 @@ function loadData() {
   if (!res || res.dropped) {
     // 読めない部分があるときは、元の文字列を別の鍵に残してから使う。残せないときは上書きしない
     try {
-      if (!localStorage.getItem(LS_KEY + '_broken')) localStorage.setItem(LS_KEY + '_broken', raw);
+      if (!brokenKeys().some(k => localStorage.getItem(k) === raw)) localStorage.setItem(LS_KEY + '_broken_' + Date.now(), raw);
     } catch(e) { SAVE_BLOCKED = true; }
   }
   return res ? res.data : emptyData();
@@ -700,7 +763,7 @@ function go(page) {
     b.classList.toggle('active', b.dataset.page === page);
   });
   closeSidebar();
-  if (page === 'log') document.getElementById('log-date').value = today();
+  if (page === 'log') document.getElementById('log-date').value = autoDate = today();
   renders[page]();
 }
 
@@ -891,11 +954,16 @@ function renderQuick() {
     quickSubject = last ? last.subjectId : null;
   }
   document.getElementById('quick-subjects').innerHTML = subs.map(s =>
-    `<button type="button" aria-pressed="${s.id === quickSubject}" onclick="quickSubject='${s.id}';renderQuick()" style="${s.id === quickSubject ? 'border-color:' + s.color : ''}">${esc(s.name)}</button>`
+    `<button type="button" aria-pressed="${s.id === quickSubject}" data-sid="${s.id}" onclick="pickQuick('${s.id}')" style="${s.id === quickSubject ? 'border-color:' + s.color : ''}">${esc(s.name)}</button>`
   ).join('');
   document.getElementById('quick-durations').innerHTML = [15,30,45,60,90].map(v =>
-    `<button type="button" onclick="quickSave(${v})">${formatMinutes(v)}</button>`
+    `<button type="button" data-min="${v}" onclick="quickSave(${v})">${formatMinutes(v)}</button>`
   ).join('');
+}
+function pickQuick(sid) {
+  quickSubject = sid;
+  renderQuick();
+  refocus(`#quick-subjects [data-sid="${sid}"]`);
 }
 function quickSave(mins) {
   if (!quickSubject) { toast('科目を選んでください'); return; }
@@ -903,6 +971,7 @@ function quickSave(mins) {
   DATA.logs.push({ id, date: today(), subjectId: quickSubject, minutes: mins, memo: '' });
   saveData(DATA);
   renderDashboard();
+  refocus(`#quick-durations [data-min="${mins}"]`);
   toast(`${subjectById(quickSubject).name} ${formatMinutes(mins)}を記録しました`, () => {
     DATA.logs = DATA.logs.filter(l => l.id !== id);
     saveData(DATA);
@@ -910,18 +979,62 @@ function quickSave(mins) {
   });
 }
 
+// 再描画で作り直したボタンへフォーカスを戻す
+function refocus(selector) {
+  const el = document.querySelector(selector);
+  if (el && el.focus) el.focus();
+}
+
+let sampleUndo = null;
+const NOTICE_KEY = LS_KEY + '_notice415';
+
+function sampleCounts() {
+  return {
+    logs: DATA.logs.filter(isSampleLog).length,
+    milestones: Object.entries(DATA.goals.milestones).reduce((n, [sid, list]) => n + list.filter(m => isSampleMilestone(sid, m)).length, 0),
+  };
+}
+
 function renderNotes() {
-  const sample = DATA.logs.filter(isSampleLog).length;
-  let broken = null;
-  try { broken = localStorage.getItem(LS_KEY + '_broken'); } catch(e) {}
+  const sample = sampleCounts();
+  const old415 = DATA.logs.filter(l => l.date === '2026-04-15' && !isSampleLog(l));
+  let broken = [], noticed = null;
+  try { broken = brokenKeys(); noticed = localStorage.getItem(NOTICE_KEY); } catch(e) {}
   let html = '';
-  if (sample) html += `<div class="card note-row"><span>最初から入っていた架空のサンプル記録が${sample}件残っています。</span><button type="button" class="btn" onclick="removeSamples()">サンプルを消す</button></div>`;
-  if (broken) html += `<div class="card note-row"><span>保存データの一部を読めませんでした。元のデータは残しています。</span><button type="button" class="btn" onclick="downloadText(localStorage.getItem(LS_KEY + '_broken'), 'studyboard_original.json')">元のデータを書き出す</button></div>`;
+  if (sampleUndo) html += `<div class="card note-row"><span>サンプルを消しました。</span><button type="button" class="btn" onclick="restoreSamples()">元に戻す</button></div>`;
+  else if (sample.logs || sample.milestones) html += `<div class="card note-row"><span>最初から入っていた架空のサンプルが残っています(記録${sample.logs}件、マイルストーン${sample.milestones}件)。</span><button type="button" class="btn" onclick="removeSamples()">サンプルを消す</button></div>`;
+  if (old415.length && !noticed) html += `<div class="card note-row"><span>以前の版は、記録の日付が2026年4月15日に固定されていました。この日付の記録が${old415.length}件あります。「科目別詳細」で日付の修正と削除ができます。</span><button type="button" class="btn" onclick="dismissNotice()">閉じる</button></div>`;
+  broken.forEach((k, i) => {
+    html += `<div class="card note-row"><span>保存データの一部を読めませんでした。元のデータは残しています。</span><button type="button" class="btn" onclick="downloadText(localStorage.getItem('${k}'), 'studyboard_original_${i + 1}.json')">元のデータを書き出す</button></div>`;
+  });
   document.getElementById('dash-notes').innerHTML = html;
 }
+function dismissNotice() {
+  try { localStorage.setItem(NOTICE_KEY, '1'); } catch(e) {}
+  renderDashboard();
+}
 function removeSamples() {
-  if (!confirm('サンプルの記録を消します。自分で書いた記録は残ります。よろしいですか。')) return;
+  if (!confirm('手を加えていないサンプルの記録とマイルストーンを消します。よろしいですか。')) return;
+  try { localStorage.setItem(LS_KEY + '_before_sample_' + Date.now(), JSON.stringify(DATA)); }
+  catch(e) { toast('控えを残せないため、消しませんでした'); return; }
+  sampleUndo = { logs: DATA.logs.filter(isSampleLog), milestones: JSON.parse(JSON.stringify(DATA.goals.milestones)) };
   DATA.logs = DATA.logs.filter(l => !isSampleLog(l));
+  for (const [sid, list] of Object.entries(DATA.goals.milestones)) DATA.goals.milestones[sid] = list.filter(m => !isSampleMilestone(sid, m));
+  saveData(DATA);
+  renderDashboard();
+}
+function restoreSamples() {
+  if (!sampleUndo) return;
+  // 消したあとに付けた記録と番号が重なったら、新しい方の番号を振り直す
+  const ids = new Set(sampleUndo.logs.map(l => l.id));
+  let next = Math.max(0, ...DATA.logs.map(l => l.id), ...ids) + 1;
+  DATA.logs.forEach(l => { if (ids.has(l.id)) l.id = next++; });
+  DATA.logs = sampleUndo.logs.concat(DATA.logs);
+  for (const [sid, list] of Object.entries(sampleUndo.milestones)) {
+    const back = list.filter(m => isSampleMilestone(sid, m));
+    DATA.goals.milestones[sid] = back.concat(DATA.goals.milestones[sid] || []);
+  }
+  sampleUndo = null;
   saveData(DATA);
   renderDashboard();
 }
@@ -932,9 +1045,15 @@ function removeSamples() {
 let selectedSubject = null;
 let selectedDuration = null;
 
+// 日付欄は、本人が変えていなければ今日に合わせる
+let autoDate = '';
+function syncDate() {
+  const el = document.getElementById('log-date');
+  if (!el.value || el.value === autoDate) el.value = autoDate = today();
+}
+
 function renderLog() {
-  const dateEl = document.getElementById('log-date');
-  if (!dateEl.value) dateEl.value = today();
+  syncDate();
 
   // Subject buttons
   const subs = activeSubjects();
@@ -945,7 +1064,7 @@ function renderLog() {
   // Duration buttons
   const durs = [{l:'15分',v:15},{l:'30分',v:30},{l:'45分',v:45},{l:'1時間',v:60},{l:'1.5時間',v:90},{l:'2時間',v:120}];
   document.getElementById('log-durations').innerHTML = durs.map(d =>
-    `<button class="${selectedDuration===d.v?'selected':''}" onclick="selectDuration(${d.v})">${d.l}</button>`
+    `<button class="${selectedDuration===d.v?'selected':''}" data-min="${d.v}" onclick="selectDuration(${d.v})">${d.l}</button>`
   ).join('');
 
   // Today's logs
@@ -958,12 +1077,14 @@ function renderLog() {
 function selectSubject(sid) {
   selectedSubject = sid;
   renderLog();
+  refocus(`#log-subjects [data-sid="${sid}"]`);
 }
 
 function selectDuration(v) {
   selectedDuration = v;
   document.getElementById('log-custom-min').value = '';
   renderLog();
+  refocus(`#log-durations [data-min="${v}"]`);
 }
 
 function renderLogList(elId, logs) {
@@ -1003,12 +1124,21 @@ function saveLog() {
   renderLog();
 }
 
+function changeLogDate(id, value) {
+  const log = DATA.logs.find(l => l.id === id);
+  if (!log || !/^\d{4}-\d{2}-\d{2}$/.test(value)) { renderDetail(); return; }
+  log.date = value;
+  saveData(DATA);
+  renderDetail();
+  toast('日付を直しました');
+}
+
 function deleteLog(id) {
   if (!confirm('この記録を削除します。よろしいですか。')) return;
   DATA.logs = DATA.logs.filter(l => l.id !== id);
   saveData(DATA);
   toast('削除しました');
-  renderLog();
+  renders[document.querySelector('.sidebar-nav button.active').dataset.page]();
 }
 
 // ══════════════════════════════════════════════
@@ -1060,10 +1190,12 @@ function renderDetail() {
   const bestDow = dowNames[dowCounts.indexOf(Math.max(...dowCounts))];
 
   // Recent logs
-  const recent = [...logs].sort((a,b) => b.date.localeCompare(a.date)).slice(0, 15);
+  // 最近の15件に加えて、固定日付の4月15日の記録は直せるように必ず出す
+  const recent = [...logs].sort((a,b) => b.date.localeCompare(a.date) || b.id - a.id).filter((l, i) => i < 15 || (l.date === '2026-04-15' && !isSampleLog(l)));
   let recentHtml = recent.map(l => `<div class="log-item">
     <div class="dot" style="background:${sub.color}"></div>
-    <div class="info"><div class="top">${formatMinutes(l.minutes)} <span style="color:var(--dim);font-weight:400;font-size:.78rem">${l.date}</span></div><div class="memo">${esc(l.memo)}</div></div>
+    <div class="info"><div class="top">${formatMinutes(l.minutes)}</div><input type="date" class="log-date-edit" aria-label="この記録の日付" value="${l.date}" onchange="changeLogDate(${l.id}, this.value)"><div class="memo">${esc(l.memo)}</div></div>
+    <div class="actions"><button type="button" aria-label="この記録を削除" onclick="deleteLog(${l.id})">&#10005;</button></div>
   </div>`).join('');
 
   document.getElementById('detail-content').innerHTML = `
@@ -1257,7 +1389,8 @@ function confirmReset() {
 
 function resetAll() {
   localStorage.removeItem(LS_KEY);
-  localStorage.removeItem(LS_KEY + '_broken');
+  storageKeys().filter(k => k.startsWith(LS_KEY + '_')).forEach(k => localStorage.removeItem(k));
+  sampleUndo = null;
   SAVE_BLOCKED = false;
   DATA = emptyData();
   saveData(DATA);
@@ -1279,14 +1412,15 @@ const renders = {
 
 // Init
 renderDashboard();
-// 開いたまま日付が変わったら、戻ってきたときに描き直す
+// 開いたまま日付が変わったら描き直す(戻ってきたときと、表示中は1分ごと)
 let shownDay = today();
-document.addEventListener('visibilitychange', () => {
+function checkDay() {
   if (document.hidden || shownDay === today()) return;
   shownDay = today();
-  const page = document.querySelector('.sidebar-nav button.active').dataset.page;
-  go(page);
-});
+  renders[document.querySelector('.sidebar-nav button.active').dataset.page]();
+}
+document.addEventListener('visibilitychange', checkDay);
+setInterval(checkDay, 60000);
 </script>
 </body>
 </html>

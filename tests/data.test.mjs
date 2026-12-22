@@ -15,7 +15,8 @@ function boot(saved, now = '2026-12-22T00:30:00+09:00') {
   const ctx = {
     Date: Fixed, setTimeout: () => 0, clearTimeout() {}, confirm: () => true,
     document: { getElementById: el, querySelector: el, querySelectorAll: () => [], createElement: el, addEventListener() {} },
-    localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) },
+    localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k), key: i => [...store.keys()][i], get length() { return store.size; } },
+    setInterval: () => 0,
   };
   vm.createContext(ctx);
   vm.runInContext(script, ctx);
@@ -35,22 +36,38 @@ test('以前の形のデータは件数も内容もそのまま読める', () =>
   const old = { subjects: [{ id: 's1', name: '英語', color: '#2563eb', archived: false }], logs: [{ id: 3, date: '2026-05-01', subjectId: 's1', minutes: 45, memo: '単語' }], goals: { weekly: { s1: 3 }, milestones: { s1: [{ text: 'a', done: true }] }, restDay: '0' } };
   const { run, store } = boot(JSON.stringify(old));
   assert.deepEqual(JSON.parse(run('JSON.stringify(DATA)')), old);
-  assert.equal(store.has('studyboard_data_broken'), false);
+  assert.equal([...store.keys()].some(k => k.includes('_broken')), false);
 });
 
-test('壊れたデータは消さずに退避する', () => {
-  const { store } = boot('{"subjects":');
-  assert.equal(store.get('studyboard_data_broken'), '{"subjects":');
+test('壊れたデータは消さずに退避し、2回目も上書きしない', () => {
+  const { store, run } = boot('{"subjects":');
+  const copies = () => [...store].filter(([k]) => k.includes('_broken')).map(([, v]) => v);
+  assert.deepEqual(copies(), ['{"subjects":']);
+  store.set('studyboard_data', 'x{');
+  run('Date.now = () => 1; loadData()');
+  assert.deepEqual(copies().sort(), ['x{', '{"subjects":'].sort());
 });
 
-test('サンプル記録は見分けて消せて、自分の記録は残る', () => {
-  const data = { subjects: [], goals: {}, logs: [
-    { id: 1, date: '2026-04-01', subjectId: 's1', minutes: 30, memo: 'ICD-10コーディング演習' },
-    { id: 2, date: '2026-04-01', subjectId: 's1', minutes: 30, memo: '自分のメモ' },
-  ] };
-  const { run } = boot(JSON.stringify(data));
+test('手を加えていないサンプルだけを消し、同じ教材名の本物の記録は残して、元に戻せる', () => {
+  const seed = boot().run('JSON.stringify(sampleLogs())');
+  const sample = JSON.parse(seed);
+  const real = { id: 999, date: '2026-04-15', subjectId: 's3', minutes: 35, memo: 'FP3級テキスト第4章' };
+  const data = { subjects: [], logs: [...sample, real], goals: { weekly: {}, restDay: '0', milestones: { s2: [{ text: 'TOEIC 700点突破', done: false }, { text: 'ビジネスメール定型文暗記', done: false }] } } };
+  const { run, store } = boot(JSON.stringify(data));
   run('removeSamples()');
-  assert.deepEqual(JSON.parse(run('JSON.stringify(DATA.logs.map(l => l.id))')), [2]);
+  assert.deepEqual(JSON.parse(run('JSON.stringify(DATA.logs)')), [real]);
+  assert.deepEqual(JSON.parse(run('JSON.stringify(DATA.goals.milestones.s2)')), [{ text: 'ビジネスメール定型文暗記', done: false }]);
+  assert.ok([...store.keys()].some(k => k.startsWith('studyboard_data_before_sample_')));
+  run('restoreSamples()');
+  assert.equal(run('DATA.logs.length'), sample.length + 1);
+  assert.equal(run('DATA.goals.milestones.s2.length'), 2);
+});
+
+test('記録の日付を直せる', () => {
+  const data = { subjects: [], goals: {}, logs: [{ id: 1, date: '2026-04-15', subjectId: 's1', minutes: 30, memo: '' }] };
+  const { run } = boot(JSON.stringify(data));
+  run("changeLogDate(1, '2026-07-01')");
+  assert.equal(run('DATA.logs[0].date'), '2026-07-01');
 });
 
 test('連続日数は今日が未記録でも保ち、休みの曜日は飛ばす', () => {
