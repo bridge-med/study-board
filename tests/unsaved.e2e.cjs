@@ -1,6 +1,6 @@
 // 保存できなかった操作を「失敗 → 回復 → 別の記録 → やり直し / 取りやめ / 書き出し」で総当たりする。
 // 実行: node tests/unsaved.e2e.cjs (HTML=別の版の index.html を指定できる)
-const { chromium } = require('playwright');
+const chromium = require('playwright')[process.env.BROWSER || 'chromium'];
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
