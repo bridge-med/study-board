@@ -136,11 +136,13 @@ const EXTRA = {
     await page.evaluate(FIX);
     await page.clock.runFor(1000);
     await page.fill('#log-memo', '直した後');
+    page.removeAllListeners('dialog');
+    page.on('dialog', d => d.dismiss()); // 書き直しなので取りやめる
     await page.click('.save-btn');
     assert.equal(await page.locator('#unsaved').isVisible(), false);
     assert.equal((await stored(page)).logs.filter(l => l.minutes === 30).length, 1);
   },
-  '同じ時間の別の学習なら、キャンセルで保留が残り、やり直すと2件になる': async () => {
+  '同じ時間の別の学習は、確認を既定(OK)で進めると保留が残り、やり直すと2件になる': async () => {
     const { page } = await open();
     await seed(page);
     await go_(page, 'log');
@@ -152,12 +154,25 @@ const EXTRA = {
     await page.evaluate(FIX);
     await page.clock.runFor(1000);
     await page.fill('#log-memo', '夜の分');
-    page.removeAllListeners('dialog');
-    page.on('dialog', d => d.dismiss());
     await page.click('.save-btn');
     await page.click('#unsaved >> text=もう一度保存する');
     const d = await stored(page);
     assert.ok(hasMemo(d, '朝の分') && hasMemo(d, '夜の分'));
+  },
+  '日付の変更と削除の両方が失敗しても、やり直すと削除され、知らせは残らない': async () => {
+    const { page } = await open();
+    await seed(page);
+    await page.evaluate(BREAK);
+    await go_(page, 'detail');
+    await page.fill('.log-date-edit >> nth=0', '2026-12-01');
+    await page.click('#detail-content button[aria-label="この記録を削除"]');
+    await page.evaluate(FIX);
+    const messages = [];
+    page.on('dialog', d => messages.push(d.message()));
+    await page.click('#unsaved >> text=もう一度保存する');
+    assert.equal((await stored(page)).logs.length, 0);
+    assert.equal(await page.locator('#unsaved').isVisible(), false);
+    assert.deepEqual(messages, []);
   },
   '失敗のあと別のタブで直した値は、やり直しで上書きしない': async () => {
     const a = await open();

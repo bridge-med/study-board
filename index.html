@@ -775,7 +775,16 @@ function renderUnsaved() {
 }
 
 function retrySave() {
-  const results = unsaved.slice().map(op => run(op, true));
+  // 記録の削除を先に当てる。消した記録の日付の変更は、当てる先がないので外す
+  const isDelete = op => op.key.startsWith('delete|');
+  const ops = unsaved.filter(isDelete).concat(unsaved.filter(op => !isDelete(op)));
+  const deleted = new Set();
+  const results = ops.map(op => {
+    if (deleted.has(op.key)) { unsaved = unsaved.filter(u => u !== op); renderUnsaved(); return true; }
+    const result = run(op, true);
+    if (result === true && isDelete(op)) deleted.add('date|' + op.key.slice(7));
+    return result;
+  });
   const skipped = results.filter(r => r === 'skip').length;
   rerender();
   if (results.includes(false)) toast('まだ保存できません');
@@ -1293,7 +1302,8 @@ function saveLog() {
   // 同じ日・科目・時間で保存できていない分があれば、書き直したものかを聞く(黙って外さない)
   const form = [date, sid, mins].join('|');
   const old = unsaved.filter(u => u.form === form);
-  if (old.length && confirm(`保存できていなかった「${old.map(u => u.label).join('」「')}」が残っています。いま保存した内容がその書き直しなら、OKで取りやめます。別の学習なら、キャンセルで残します。`)) {
+  // 既定の押し方(OK)は残すほう
+  if (old.length && !confirm(`保存できていなかった「${old.map(u => u.label).join('」「')}」が残っています。残しますか。\n\nOK: 残す(別の学習のとき)\nキャンセル: 取りやめる(いま保存した内容が、その書き直しのとき)`)) {
     unsaved = unsaved.filter(u => u.form !== form);
     renderUnsaved();
   }
