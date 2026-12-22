@@ -378,6 +378,7 @@ textarea { resize: vertical; min-height: 60px; }
 .unsaved { position: fixed; left: var(--sidebar-w); right: 0; bottom: 0; z-index: 250; background: var(--card); border-top: 3px solid var(--shu-deep); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); font-size: .85rem; max-height: 60dvh; overflow-y: auto; box-shadow: 0 -4px 16px rgba(10,10,15,.12); }
 .unsaved strong { display: block; color: var(--shu-deep); font-size: .95rem; }
 .unsaved ul { margin: 4px 0 4px 1.2em; overflow-wrap: anywhere; }
+.unsaved li .link-btn { min-height: 32px; margin-left: 8px; font-size: .8rem; }
 .unsaved .btn-row { margin-top: 6px; }
 .unsaved .btn-primary:hover { background: var(--ai-deep); }
 @media (max-width: 768px) { .unsaved { left: 0; } .sidebar { visibility: hidden; } .sidebar.open { visibility: visible; } }
@@ -723,22 +724,30 @@ let DATA = initData();
 let unsaved = [];
 
 // 保存の直前に端末の内容を読み直し、そこへ変更を足して書く(別のタブの記録を消さない)。
-// 成否を返す。失敗したら DATA は変えず、やり直せるように変更を控える
-function commit(label, key, apply, after) {
+// 成否を返す。失敗したら DATA は変えない。
+// apply は「その操作だけ」を当てる関数にする。記録全体を写しで置き換える操作は keep: false にして、やり直しに積まない。
+// check は、やり直すときにいまの記録へ当ててよいか。removes は消す操作(書き出しには当てない)
+function commit(label, key, apply, opts) {
+  return run(Object.assign({ label, key, apply }, opts), false);
+}
+
+function run(op, retry) {
+  const drop = () => { unsaved = unsaved.filter(u => u.key !== op.key); };
   try {
     const next = loadData();
     if (SAVE_BLOCKED) throw new Error('blocked');
-    apply(next);
+    if (retry && op.check && !op.check(next)) { DATA = next; drop(); renderUnsaved(); return 'skip'; }
+    op.apply(next);
     localStorage.setItem(LS_KEY, JSON.stringify(next));
     DATA = next;
     STORAGE_OFF = false;
   } catch(e) {
-    unsaved = unsaved.filter(u => u.key !== key).concat({ label, key, apply, after });
+    if (op.keep !== false) unsaved = unsaved.filter(u => u.key !== op.key).concat(op);
     renderUnsaved();
     return false;
   }
-  unsaved = unsaved.filter(u => u.key !== key);
-  if (after) after();
+  drop();
+  if (op.after) op.after();
   renderUnsaved();
   return true;
 }
@@ -754,7 +763,7 @@ function renderUnsaved() {
     // 控えを残せず上書きを止めているときは、元の内容をここから持ち出せるようにする
     const original = SAVE_BLOCKED ? `<button type="button" class="btn" onclick="downloadText(localStorage.getItem(LS_KEY), 'studyboard_original.json')">元のデータを書き出す</button>` : '';
     el.innerHTML = unsaved.length
-      ? `<strong>保存できていません</strong><div>${why}</div><ul>${unsaved.slice(-3).map(u => `<li>${esc(u.label)}</li>`).join('')}${unsaved.length > 3 ? `<li>ほか${unsaved.length - 3}件</li>` : ''}</ul>
+      ? `<strong>保存できていません</strong><div>${why}</div><ul>${unsaved.map((u, i) => `<li>${esc(u.label)}${unsaved.length > 1 ? ` <button type="button" class="link-btn" onclick="discardOne(${i})">この分は取りやめる</button>` : ''}</li>`).join('')}</ul>
         <div class="btn-row"><button type="button" class="btn btn-primary" onclick="retrySave()">もう一度保存する</button><button type="button" class="btn" onclick="exportData()">書き出して残す</button><button type="button" class="btn" onclick="discardUnsaved()">取りやめる</button>${original}</div>`
       : `<strong>記録を保存できません</strong><div>${why}このまま記録しても残りません。</div>${original ? `<div class="btn-row">${original}</div>` : ''}`;
   }
@@ -766,11 +775,18 @@ function renderUnsaved() {
 }
 
 function retrySave() {
-  const n = unsaved.length;
-  let ok = 0;
-  for (const u of unsaved.slice()) if (commit(u.label, u.key, u.apply, u.after)) ok++;
+  const results = unsaved.slice().map(op => run(op, true));
+  const skipped = results.filter(r => r === 'skip').length;
   rerender();
-  toast(ok === n ? '保存しました' : 'まだ保存できません');
+  if (results.includes(false)) toast('まだ保存できません');
+  else if (skipped) alert(`保存のあとに内容が変わっていたため、${skipped}件は当て直していません。いまの画面を確かめてください。`);
+  else toast('保存しました');
+}
+
+function discardOne(i) {
+  unsaved.splice(i, 1);
+  renderUnsaved();
+  rerender();
 }
 
 function discardUnsaved() {
@@ -813,6 +829,10 @@ function subjectById(id) {
 }
 
 // 消した記録の番号を使い回さないように、時刻より小さくしない
+function addLog(d, log, subject) {
+  if (!d.subjects.some(s => s.id === log.subjectId)) d.subjects.push(Object.assign({}, subject, { archived: false }));
+  d.logs.push(log);
+}
 function nextId(logs) {
   return logs.reduce((m, l) => Math.max(m, l.id + 1), Date.now());
 }
@@ -1085,18 +1105,19 @@ function quickSave(mins) {
   if (!quickSubject) { toast('科目を選んでください'); return; }
   const sid = quickSubject, date = today();
   if (repeated('quick|' + sid + '|' + mins)) return;
-  const name = `${subjectById(sid).name} ${formatMinutes(mins)}`;
+  const subject = Object.assign({}, subjectById(sid));
+  const name = `${subject.name} ${formatMinutes(mins)}`;
   let added = null;
   const ok = commit(name + 'の記録', ['quick', date, sid, mins].join('|'), d => {
     added = { id: nextId(d.logs), date, subjectId: sid, minutes: mins, memo: '' };
-    d.logs.push(added);
+    addLog(d, added, subject);
   });
   renderDashboard();
   refocus(`#quick-durations [data-min="${mins}"]`);
   if (!ok) { hideToast(); return; }
   const key = logKey(added);
   toast(`${name}を記録しました`, () => {
-    const undone = commit(name + 'の取り消し', 'undo|' + key, d => { d.logs = d.logs.filter(l => logKey(l) !== key); });
+    const undone = commit(name + 'の取り消し', 'undo|' + key, d => { d.logs = d.logs.filter(l => logKey(l) !== key); }, { removes: true, check: sameLog(added) });
     renderDashboard();
     if (undone) toast('取り消しました');
   });
@@ -1148,14 +1169,17 @@ function removeSamples() {
     removed = { logs: d.logs.filter(isSampleLog), milestones: JSON.parse(JSON.stringify(d.goals.milestones)) };
     d.logs = d.logs.filter(l => !isSampleLog(l));
     for (const [sid, list] of Object.entries(d.goals.milestones)) d.goals.milestones[sid] = list.filter(m => !isSampleMilestone(sid, m));
-  }, () => { sampleUndo = removed; });
-  if (!ok) { try { localStorage.removeItem(copyKey); } catch(e) {} }
+  }, { keep: false, after: () => { sampleUndo = removed; } });
+  if (!ok) {
+    try { localStorage.removeItem(copyKey); } catch(e) {}
+    alert('保存できないため、サンプルは消していません。');
+  }
   renderDashboard();
 }
 function restoreSamples() {
   if (!sampleUndo) return;
   const back = sampleUndo;
-  commit('消したサンプルを元に戻す', 'samples', d => {
+  const ok = commit('消したサンプルを元に戻す', 'samples', d => {
     // 消したあとに付けた記録と番号が重なったら、新しい方の番号を振り直す
     const ids = new Set(back.logs.map(l => l.id));
     let next = Math.max(0, ...d.logs.map(l => l.id), ...ids) + 1;
@@ -1165,7 +1189,8 @@ function restoreSamples() {
       const old = list.filter(m => isSampleMilestone(sid, m));
       d.goals.milestones[sid] = old.concat(d.goals.milestones[sid] || []);
     }
-  }, () => { sampleUndo = null; });
+  }, { keep: false, after: () => { sampleUndo = null; } });
+  if (!ok) alert('保存できないため、元に戻していません。「元に戻す」は画面に残しています。');
   renderDashboard();
 }
 
@@ -1250,28 +1275,45 @@ function saveLog() {
   if (!sid) { toast('科目を選択してください'); return; }
   if (!mins) { if (!selectedDuration && !rawCustom && lastSaved && Date.now() - lastSaved < 600) return; toast('学習時間を選択してください'); return; }
 
-  const ok = commit(`${date} ${subjectById(sid).name} ${formatMinutes(mins)}の記録`, ['log', date, sid, mins, memo].join('|'),
-    d => { d.logs.push({ id: nextId(d.logs), date, subjectId: sid, minutes: mins, memo }); },
-    () => {
+  const subject = Object.assign({}, subjectById(sid));
+  const note = memo ? `(メモ: ${memo.length > 24 ? memo.slice(0, 24) + '…' : memo})` : '';
+  const ok = commit(`${date} ${subject.name} ${formatMinutes(mins)}の記録${note}`, ['log', date, sid, mins, memo].join('|'),
+    d => { addLog(d, { id: nextId(d.logs), date, subjectId: sid, minutes: mins, memo }, subject); },
+    { form: [date, sid, mins].join('|'), after: () => {
       // 保存できたときだけ入力を空にする(そのあと書き直した内容は残す)
       const m = document.getElementById('log-memo'), c = document.getElementById('log-custom-min');
       if (m.value === rawMemo) m.value = '';
       if (c.value === rawCustom) c.value = '';
       selectedDuration = null;
       lastSaved = Date.now();
-    });
+    } });
   renderLog();
-  if (ok) toast('記録しました'); else hideToast();
+  if (!ok) { hideToast(); return; }
+  toast('記録しました');
+  // 同じ日・科目・時間で保存できていない分があれば、書き直したものかを聞く(黙って外さない)
+  const form = [date, sid, mins].join('|');
+  const old = unsaved.filter(u => u.form === form);
+  if (old.length && confirm(`保存できていなかった「${old.map(u => u.label).join('」「')}」が残っています。いま保存した内容がその書き直しなら、OKで取りやめます。別の学習なら、キャンセルで残します。`)) {
+    unsaved = unsaved.filter(u => u.form !== form);
+    renderUnsaved();
+  }
 }
 let lastSaved = 0;
+
+// やり直すとき: 同じ内容のままなら当てる。もう無ければ何もしない。別の内容に変わっていたら当てない
+function sameLog(log) {
+  const key = logKey(log), id = log.id;
+  return d => d.logs.some(l => logKey(l) === key) || !d.logs.some(l => l.id === id);
+}
 
 function changeLogDate(id, value) {
   const log = DATA.logs.find(l => l.id === id);
   if (!log || !/^\d{4}-\d{2}-\d{2}$/.test(value)) { renderDetail(); return; }
+  const before = logKey(log);
   const ok = commit(`記録の日付の変更(${log.date} → ${value})`, 'date|' + id, d => {
-    const target = d.logs.find(l => l.id === id);
+    const target = d.logs.find(l => logKey(l) === before);
     if (target) target.date = value;
-  });
+  }, { check: d => d.logs.some(l => logKey(l) === before) });
   renderDetail();
   if (ok) toast('日付を直しました'); else hideToast();
 }
@@ -1280,8 +1322,9 @@ function deleteLog(id) {
   const log = DATA.logs.find(l => l.id === id);
   if (!log || !confirm('この記録を削除します。よろしいですか。')) return;
   const sub = subjectById(log.subjectId);
+  const target = logKey(log);
   const ok = commit(`${log.date} ${sub ? sub.name : ''} ${formatMinutes(log.minutes)}の削除`, 'delete|' + id,
-    d => { d.logs = d.logs.filter(l => l.id !== id); });
+    d => { d.logs = d.logs.filter(l => logKey(l) !== target); }, { removes: true, check: sameLog(log) });
   rerender();
   if (ok) toast('削除しました'); else hideToast();
 }
@@ -1409,9 +1452,16 @@ function renderTotalTarget() {
 
 const subjectName = sid => { const s = subjectById(sid); return s ? s.name : ''; };
 
+// 1つの項目を書き換える操作のやり直し: 失敗したときの値のままか、すでに同じ値のときだけ当てる
+function unchanged(get, value) {
+  const before = get(DATA);
+  return d => get(d) === before || get(d) === value;
+}
+
 function setWeeklyGoal(sid, val) {
   const hours = parseFloat(val) || 0;
-  const ok = commit(`${subjectName(sid)}の週間目標(${hours}時間)`, 'weekly|' + sid, d => { d.goals.weekly[sid] = hours; });
+  const get = d => d.subjects.some(s => s.id === sid) ? d.goals.weekly[sid] || 0 : null;
+  const ok = commit(`${subjectName(sid)}の週間目標(${hours}時間)`, 'weekly|' + sid, d => { d.goals.weekly[sid] = hours; }, { check: unchanged(get, hours) });
   if (ok) renderTotalTarget(); else renderGoals();
 }
 
@@ -1430,7 +1480,7 @@ function toggleMilestone(sid, idx) {
   commit(`マイルストーン「${text}」を${done ? '完了' : '未完了'}にする`, ['ms', sid, text].join('|'), d => {
     const j = milestoneAt(d.goals.milestones[sid], idx, text);
     if (j >= 0) d.goals.milestones[sid][j].done = done;
-  });
+  }, { check: d => milestoneAt(d.goals.milestones[sid], idx, text) >= 0 });
   rerender();
 }
 
@@ -1440,7 +1490,7 @@ function removeMilestone(sid, idx) {
   commit(`マイルストーン「${text}」の削除`, ['ms', sid, text].join('|'), d => {
     const j = milestoneAt(d.goals.milestones[sid], idx, text);
     if (j >= 0) d.goals.milestones[sid].splice(j, 1);
-  });
+  }, { removes: true });
   rerender();
 }
 
@@ -1450,17 +1500,17 @@ function addMilestone(sid) {
   if (!text) return;
   commit(`マイルストーン「${text}」の追加`, ['ms-add', sid, text].join('|'), d => {
     (d.goals.milestones[sid] = d.goals.milestones[sid] || []).push({ text, done: false });
-  }, () => {
+  }, { check: d => d.subjects.some(s => s.id === sid), after: () => {
     const el = document.getElementById('ms-input-' + sid);
     if (el && el.value.trim() === text) el.value = '';
-  });
+  } });
   rerender();
 }
 
 function saveGoals() {
   const sel = document.getElementById('goals-rest-day');
   const value = sel.value;
-  if (!commit('休みの曜日の変更', 'restDay', d => { d.goals.restDay = value; })) sel.value = DATA.goals.restDay || '';
+  if (!commit('休みの曜日の変更', 'restDay', d => { d.goals.restDay = value; }, { check: unchanged(d => d.goals.restDay, value) })) sel.value = DATA.goals.restDay || '';
 }
 
 // ══════════════════════════════════════════════
@@ -1481,10 +1531,11 @@ function renderSettings() {
 function updateSubject(sid, field, val) {
   if (!subjectById(sid)) return;
   const label = field === 'name' ? `科目名を「${val}」にする` : `${subjectName(sid)}の色の変更`;
+  const get = d => { const s = d.subjects.find(x => x.id === sid); return s ? s[field] : null; };
   const ok = commit(label, ['subject', sid, field].join('|'), d => {
     const s = d.subjects.find(x => x.id === sid);
     if (s) s[field] = val;
-  });
+  }, { check: unchanged(get, val) });
   if (ok) toast('更新しました'); else { hideToast(); renderSettings(); }
 }
 
@@ -1495,7 +1546,7 @@ function toggleArchive(sid) {
   const ok = commit(`${s.name}を${archived ? 'アーカイブする' : '復元する'}`, 'archive|' + sid, d => {
     const t = d.subjects.find(x => x.id === sid);
     if (t) t.archived = archived;
-  });
+  }, { check: d => d.subjects.some(x => x.id === sid) });
   renderSettings();
   if (ok) toast(archived ? 'アーカイブしました' : '復元しました'); else hideToast();
 }
@@ -1512,7 +1563,7 @@ function removeSubject(sid) {
     d.subjects = d.subjects.filter(x => x.id !== sid);
     delete d.goals.weekly[sid];
     delete d.goals.milestones[sid];
-  });
+  }, { removes: true, check: d => !d.logs.some(l => l.subjectId === sid) });
   renderSettings();
   if (ok) toast(removed ? '削除しました' : '記録があるため削除しませんでした'); else hideToast();
 }
@@ -1524,7 +1575,7 @@ function addSubject() {
     d.subjects.push({ id, name: '新しい科目', color: '#6b7280', archived: false });
     d.goals.weekly[id] = 0;
     d.goals.milestones[id] = [];
-  });
+  }, { check: d => !d.subjects.some(x => x.id === id) });
   renderSettings();
 }
 
@@ -1538,10 +1589,12 @@ function downloadText(text, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-// 書き出しには、保存できていない変更も含める
+// 書き出しは、いまの記録に、保存できていない追加と変更を足したもの。
+// 保存できていない削除は当てない(書き出したファイルから記録が欠けないように)
 function exportData() {
-  const copy = JSON.parse(JSON.stringify(DATA));
-  unsaved.forEach(u => u.apply(copy));
+  let copy;
+  try { copy = loadData(); } catch(e) { copy = JSON.parse(JSON.stringify(DATA)); }
+  unsaved.forEach(u => { if (!u.removes && (!u.check || u.check(copy))) u.apply(copy); });
   downloadText(JSON.stringify(copy, null, 2), 'studyboard_export_' + today() + '.json');
   toast('書き出しました');
 }
@@ -1562,9 +1615,10 @@ function importData(e) {
     const ok = commit(`ファイル「${file.name}」の読み込み(${res.data.logs.length}件)`, 'import', d => {
       Object.keys(d).forEach(k => delete d[k]);
       Object.assign(d, JSON.parse(text));
-    });
+    }, { keep: false });
     go('dashboard');
-    if (ok) toast('読み込みました'); else hideToast();
+    if (ok) toast('読み込みました');
+    else { hideToast(); alert('保存できないため、読み込めませんでした。今の記録は変えていません。保存できる状態にしてから、もう一度ファイルを選んでください。'); }
   };
   reader.onerror = () => toast('ファイルを読めませんでした');
   reader.readAsText(file);
