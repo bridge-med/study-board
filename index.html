@@ -745,16 +745,18 @@ function commit(label, key, apply, after) {
 
 function renderUnsaved() {
   const el = document.getElementById('unsaved');
-  const show = unsaved.length > 0 || STORAGE_OFF;
+  const show = unsaved.length > 0 || STORAGE_OFF || SAVE_BLOCKED;
   el.hidden = !show;
   if (show) {
     const why = SAVE_BLOCKED ? '読めない保存データがあり、上書きしないために保存を止めています。'
       : STORAGE_OFF ? 'このブラウザでは端末に保存できません(プライベートブラウズや、保存を許可しない設定など)。'
       : '端末の空き容量と、ブラウザの設定を確かめてください。';
+    // 控えを残せず上書きを止めているときは、元の内容をここから持ち出せるようにする
+    const original = SAVE_BLOCKED ? `<button type="button" class="btn" onclick="downloadText(localStorage.getItem(LS_KEY), 'studyboard_original.json')">元のデータを書き出す</button>` : '';
     el.innerHTML = unsaved.length
       ? `<strong>保存できていません</strong><div>${why}</div><ul>${unsaved.slice(-3).map(u => `<li>${esc(u.label)}</li>`).join('')}${unsaved.length > 3 ? `<li>ほか${unsaved.length - 3}件</li>` : ''}</ul>
-        <div class="btn-row"><button type="button" class="btn btn-primary" onclick="retrySave()">もう一度保存する</button><button type="button" class="btn" onclick="exportData()">書き出して残す</button><button type="button" class="btn" onclick="discardUnsaved()">取りやめる</button></div>`
-      : `<strong>記録を保存できません</strong><div>${why}このまま記録しても残りません。</div>`;
+        <div class="btn-row"><button type="button" class="btn btn-primary" onclick="retrySave()">もう一度保存する</button><button type="button" class="btn" onclick="exportData()">書き出して残す</button><button type="button" class="btn" onclick="discardUnsaved()">取りやめる</button>${original}</div>`
+      : `<strong>記録を保存できません</strong><div>${why}このまま記録しても残りません。</div>${original ? `<div class="btn-row">${original}</div>` : ''}`;
   }
   if (document.documentElement) {
     const h = show ? el.offsetHeight : 0;

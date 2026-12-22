@@ -151,6 +151,8 @@ const cases = {
       if (!sessionStorage.getItem('seeded')) { set.call(localStorage, 'studyboard_data', '{"subjects":'); sessionStorage.setItem('seeded', '1'); }
       Storage.prototype.setItem = function (k, v) { if (k.includes('_broken')) throw new DOMException('full', 'QuotaExceededError'); return set.call(this, k, v); };
     });
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#unsaved >> text=元のデータを書き出す')]);
+    assert.equal(readFileSync(await dl.path(), 'utf8'), '{"subjects":');
     await quick(page, 30);
     assert.equal(await page.evaluate(() => localStorage.getItem('studyboard_data')), '{"subjects":');
     assert.doesNotMatch(await toasts(page), /記録しました/);
