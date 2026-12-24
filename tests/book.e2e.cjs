@@ -28,6 +28,14 @@ async function open(seed, width = 390) {
 }
 const stored = page => page.evaluate(() => JSON.parse(localStorage.getItem('studyboard_data')));
 const go_ = (p, n) => p.evaluate(x => go(x), n);
+// ボタンの文字が、細い画面でも1行に収まる(「残/す」と折れない)
+async function oneLine(page, sel) {
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const lines = await page.$eval(sel, e => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].map(r => Math.round(r.top))).size; });
+    assert.equal(lines, 1, `${sel}: 幅 ${width}px で ${lines} 行に折れている`);
+  }
+}
 
 const cases = {
   '初めて開いた人に、本人が決めていない目標も、続いていないことの赤い 0 も見せない': async () => {
@@ -41,6 +49,7 @@ const cases = {
   '最初の画面から、自分の科目を足して、そのまま記録できる': async () => {
     const page = await open();
     await page.click('text=ほかの科目を足す');
+    await oneLine(page, '#quick-add .btn');
     await page.fill('#quick-new', '認定看護師の試験');
     await page.press('#quick-new', 'Enter');
     await page.click('#quick-durations [data-min="15"]');
@@ -53,6 +62,7 @@ const cases = {
     const page = await open(seedOf([{ id: 1, date: '2026-12-10', subjectId: 's1', minutes: 45, memo: '第4章まで' }]));
     assert.match(await page.innerText('#quick-last'), /前回 12月10日\(木\).*45分[\s\S]*第4章まで/);
     await page.click('#quick-durations [data-min="30"]');
+    await oneLine(page, '#quick-note .btn');
     await page.fill('#quick-memo', '第5章の問8まで');
     await page.press('#quick-memo', 'Enter');
     assert.equal((await stored(page)).logs.find(l => l.minutes === 30).memo, '第5章の問8まで');
